@@ -35,6 +35,11 @@ no accompanying paper is required.
 Cite those identifiers from code, tests, and later decisions. Do not cite
 external section, figure, or table numbers.
 
+The [ablation](evaluation/ABLATION.md) is proposed beside the dataset: one
+simulation-only build, A1, in which the four gates still run where they run
+now and a non-pass verdict no longer skips the next stage. It joins this
+read order when DEC-0017 is accepted.
+
 ## Regulatory scope
 
 | Article | Obligation | Where it is argued |

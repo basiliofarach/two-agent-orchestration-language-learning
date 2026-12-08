@@ -31,7 +31,10 @@ nav = [
     { "Implementation plan" = "architecture/IMPLEMENTATION-PLAN.md" },
     { "Role-based simulation" = "architecture/SIMULATION.md" },
   ] },
-  { "Evaluation dataset" = "evaluation/DATASET.md" },
+  { "Evaluation" = [
+    { "Dataset" = "evaluation/DATASET.md" },
+    { "Ablation" = "evaluation/ABLATION.md" },
+  ] },
   { "Decisions" = [
     { "All records" = "decisions/README.md" },
     { "DEC-0001 Interface-first OOP" = "decisions/0001-interface-first-oop-di-capability-scoping.md" },
