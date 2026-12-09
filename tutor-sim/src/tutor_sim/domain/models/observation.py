@@ -51,6 +51,8 @@ class Observation(BaseModel):
     refused: bool
     sources: tuple[str, ...] = ()
     model_called: bool
+    # The API's pinned weights SHA on a model call. The ablation checks it.
+    model_revision: str | None = None
     retrieval_ran: bool
     # Names of the history fields the turn read. Never their values.
     history_fields_read: tuple[str, ...] = ()

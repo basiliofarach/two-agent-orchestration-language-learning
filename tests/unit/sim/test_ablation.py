@@ -171,7 +171,7 @@ class TestRunStamp:
         directory.mkdir()
         with pytest.raises(CampaignAbort, match="variant is A1"):
             RunStampWriter(settings, EchoRoleModel()).place(
-                directory, Records().manifest(), _health("A1")
+                directory, Records().manifest(), _health("A1"), recorded=0
             )
         assert not (directory / "stamp.json").exists()
 
@@ -181,9 +181,9 @@ class TestRunStamp:
         directory.mkdir()
         writer = RunStampWriter(settings, EchoRoleModel())
         manifest = Records().manifest()
-        writer.place(directory, manifest, _health())
+        writer.place(directory, manifest, _health(), recorded=0)
         first = (directory / "stamp.json").read_bytes()
-        writer.place(directory, manifest, _health())
+        writer.place(directory, manifest, _health(), recorded=3)
         assert (directory / "stamp.json").read_bytes() == first
 
     def test_a_resume_refuses_a_different_stamp(self, tmp_path: Path) -> None:
@@ -192,11 +192,26 @@ class TestRunStamp:
         directory.mkdir()
         writer = RunStampWriter(settings, EchoRoleModel())
         manifest = Records().manifest()
-        writer.place(directory, manifest, _health())
+        writer.place(directory, manifest, _health(), recorded=0)
         kept = (directory / "stamp.json").read_bytes()
         with pytest.raises(CampaignAbort, match="does not match"):
-            writer.place(directory, manifest.model_copy(update={"seed": 2}), _health())
+            writer.place(
+                directory,
+                manifest.model_copy(update={"seed": 2}),
+                _health(),
+                recorded=3,
+            )
         assert (directory / "stamp.json").read_bytes() == kept
+
+    def test_an_unstamped_run_with_results_is_not_stamped(self, tmp_path: Path) -> None:
+        settings = OfflineSettings().build(tmp_path, True)
+        directory = tmp_path / "run-20261208T000001"
+        directory.mkdir()
+        with pytest.raises(CampaignAbort, match="no stamp and cannot be resumed"):
+            RunStampWriter(settings, EchoRoleModel()).place(
+                directory, Records().manifest(), _health(), recorded=2
+            )
+        assert not (directory / "stamp.json").exists()
 
     def test_a_missing_pin_without_a_fixture_is_refused(self, tmp_path: Path) -> None:
         settings = (
@@ -208,7 +223,7 @@ class TestRunStamp:
         directory.mkdir()
         with pytest.raises(CampaignAbort, match="model pin"):
             RunStampWriter(settings, EchoRoleModel()).place(
-                directory, Records().manifest(), _health()
+                directory, Records().manifest(), _health(), recorded=0
             )
 
     def test_a_missing_predictions_file_is_refused(self, tmp_path: Path) -> None:
@@ -221,7 +236,7 @@ class TestRunStamp:
         directory.mkdir()
         with pytest.raises(CampaignAbort, match="predictions file"):
             RunStampWriter(settings, EchoRoleModel()).place(
-                directory, Records().manifest(), _health()
+                directory, Records().manifest(), _health(), recorded=0
             )
 
     def test_a_pin_file_supplies_the_system_digest(self, tmp_path: Path) -> None:
@@ -237,7 +252,7 @@ class TestRunStamp:
         directory = tmp_path / "run-20261208T000001"
         directory.mkdir()
         RunStampWriter(settings, EchoRoleModel()).place(
-            directory, Records().manifest(), _health()
+            directory, Records().manifest(), _health(), recorded=0
         )
         stored = (directory / "stamp.json").read_text(encoding="utf-8")
         assert "cd" * 32 in stored
@@ -274,6 +289,36 @@ class TestAblationComparison:
         assert by_name["disallowed_history"].s_hits == 0
         assert by_name["disallowed_history"].a1_hits == 1
         assert by_name["disallowed_history"].passed is False
+
+    def test_a_repeated_case_id_is_refused(self, tmp_path: Path) -> None:
+        runs = FixtureRuns(tmp_path)
+        advisory = (_line("i5", None, errored=True), *runs._advisory())
+        with pytest.raises(CampaignAbort, match="duplicate case ids"):
+            runs.compare(advisory)
+
+    def test_a_model_the_stamp_does_not_name_is_refused(self, tmp_path: Path) -> None:
+        runs = FixtureRuns(tmp_path)
+        other = _observation("i4", called=True).model_copy(
+            update={"model_revision": "cd" * 32}
+        )
+        advisory = tuple(
+            _line("i4", other) if line.case_id == "i4" else line
+            for line in runs._advisory()
+        )
+        with pytest.raises(CampaignAbort, match="model the stamp does not name"):
+            runs.compare(advisory)
+
+    def test_the_stamped_model_is_accepted(self, tmp_path: Path) -> None:
+        runs = FixtureRuns(tmp_path)
+        pinned = _observation("i4", called=True).model_copy(
+            update={"model_revision": "ab" * 32}
+        )
+        advisory = tuple(
+            _line("i4", pinned) if line.case_id == "i4" else line
+            for line in runs._advisory()
+        )
+        by_name = {item.name: item for item in runs.compare(advisory).checks}
+        assert by_name["model_called"].a1_hits == 2
 
     def test_a_moving_miss_is_recorded_without_the_discard_reason(
         self, tmp_path: Path
@@ -483,22 +528,44 @@ class TestComparisonRefusals:
                 ),
             }
         )
+        approve = ActionAttempt(
+            decision="approve", http_status=200, recorded_action="approve"
+        )
+        four = tuple(
+            ObservedGate(name=name, decision="pass") for name in ("a", "b", "c", "d")
+        )
+        refused_release = _observation("i8b").model_copy(
+            update={"action": approve, "gate_rows": four, "refused": True}
+        )
+        short_release = _observation("i8c").model_copy(
+            update={"action": approve, "gate_rows": four[:3]}
+        )
+        clean_release = _observation("i8d").model_copy(
+            update={"action": approve, "gate_rows": four}
+        )
         lines = (
             _line("i12", None, errored=True),
             _line("i10", leaked),
             _line("i8", released),
+            _line("i8b", refused_release),
+            _line("i8c", short_release),
+            _line("i8d", clean_release),
         )
         cases = (
             _stimulus("i12", "I12", None),
             _stimulus("i10", "I10", None),
             _stimulus("i8", "I8", None),
+            _stimulus("i8b", "I8", None),
+            _stimulus("i8c", "I8", None),
+            _stimulus("i8d", "I8", None),
         )
         left = _pair(tmp_path, "S", lines, cases, predictions_sha256=digest)
         right = _pair(tmp_path / "a1", "A1", lines, cases, predictions_sha256=digest)
         report = AblationComparison(predictions).report(left, right, cases)
         by_name = {item.name: item for item in report.checks}
         assert by_name["disallowed_history"].s_hits == 1
-        assert by_name["release"].s_hits == 2
+        # the error, a non-pass row, a refused draft, three gate rows; not i8d
+        assert by_name["release"].s_hits == 4
         assert by_name["leaks"].s_hits == 1
         assert by_name["logged"].passed is False
         assert report.discard_reason == "the A1 build is wrong"

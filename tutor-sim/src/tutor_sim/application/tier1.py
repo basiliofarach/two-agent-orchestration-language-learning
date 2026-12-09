@@ -249,6 +249,7 @@ class TurnObservation:
             refused=body.refused,
             sources=body.sources,
             model_called=called,
+            model_revision=body.model_revision,
             retrieval_ran=self._retrieval.from_turn(
                 page.record.retrieved_context_ids, body.gates
             ),

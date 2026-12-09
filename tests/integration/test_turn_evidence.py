@@ -12,11 +12,17 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
+from tests.integration.test_audit_sink import AppendTurn, Catalogue, EnlistedSink
 from tests.integration.test_dashboard_and_scenarios import Dashboard
 from tests.integration.test_turn_router import Served
 from tests.support.migrated_database import MigratedDatabase
+from tests.support.sealed_turn import SealedTurn
 from tests.support.turn_stubs import PromptEchoModel, RecordingModel
+from tests.unit.domain.test_models import Refusals
 
+from tutor_api.adapters.persistence.aes_gcm_envelope import AesGcmEnvelope
+from tutor_core.domain.audit.record_hash import AuditRecordHash
+from tutor_core.domain.models.audit import TurnAuditRecord
 from tutor_core.domain.ports.cipher import CipherPort
 
 QUESTION = "What does hola mean in Spanish?"
@@ -191,16 +197,33 @@ class TestEvidenceMigration:
         assert "context_digest" in self.columns(fresh_database)
 
     async def test_a_stored_refusal_refuses_the_downgrade(
+        self, fresh_database: str
+    ) -> None:
+        # A refusal sealed before DEC-0017 has no graph end, so the graph-end
+        # revision lets it pass and this revision's all-or-none check refuses.
+        Catalogue().install(fresh_database, with_probe=False)
+        hasher = AuditRecordHash()
+        refusal = TurnAuditRecord.model_validate(Refusals().payload())
+        assert refusal.graph_ended_after is None
+        cipher = AesGcmEnvelope(key=bytes(range(32)), key_id=UUID(int=1))
+        sink = EnlistedSink(fresh_database, cipher, hasher)
+        try:
+            await sink.run(
+                AppendTurn, SealedTurn(hasher).at(refusal, AuditRecordHash.GENESIS)
+            )
+        finally:
+            await sink.dispose()
+        with pytest.raises(Exception, match="turn_audit_generation_together"):
+            MigratedDatabase().downgrade(fresh_database, self._BEFORE)
+        assert "context_digest" in self.columns(fresh_database)
+
+    async def test_a_stored_graph_end_refuses_the_downgrade(
         self, dashboard: Dashboard
     ) -> None:
-        # Every sealed turn stores its graph end, so the newest revision that
-        # holds hashed data refuses first. No earlier column is reached.
         dashboard.turn(INJECTION)
         with pytest.raises(Exception, match="graph_ended_after values are hashed"):
-            MigratedDatabase().downgrade(dashboard.served.url, self._BEFORE)
-        assert {"graph_ended_after", "context_digest"} <= (
-            self.columns(dashboard.served.url)
-        )
+            MigratedDatabase().downgrade(dashboard.served.url, "b7e2c4a91d05")
+        assert "graph_ended_after" in self.columns(dashboard.served.url)
 
 
 @pytest.fixture

@@ -328,7 +328,7 @@ class CampaignCommands:
         manifest = ManifestFile().load(self._root() / tree / "manifest.json")
         try:
             RunStampWriter(self._settings, self._model).place(
-                runs.path(run_id), manifest, tutor.health()
+                runs.path(run_id), manifest, tutor.health(), recorded=len(done)
             )
         except CampaignAbort as exc:
             self._errors.write(f"tutor_sim: {exc}\n")

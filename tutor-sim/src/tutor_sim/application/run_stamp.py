@@ -75,13 +75,28 @@ class RunStampWriter:
         self._settings = settings
         self._model = model
 
-    def place(self, directory: Path, manifest: Manifest, health: HealthCall) -> None:
-        """Write the stamp, or check the one a resume already has."""
+    def place(
+        self,
+        directory: Path,
+        manifest: Manifest,
+        health: HealthCall,
+        *,
+        recorded: int,
+    ) -> None:
+        """Write the stamp, or check the one a resume already has.
+
+        ``recorded`` is how many cases the run already holds. A run with
+        results and no stamp is refused: stamping it now would label cases
+        another process ran with this process's variant and pins.
+        """
         ModeGuard(self._settings.variant).check(health)
         fresh = self._fresh(manifest)
         store = RunStampFile()
         existing = store.load(directory)
         if existing is None:
+            if recorded:
+                msg = "a run with recorded cases has no stamp and cannot be resumed"
+                raise CampaignAbort(msg)
             store.write(directory, fresh)
             return
         RunStampCheck().require(existing, fresh)

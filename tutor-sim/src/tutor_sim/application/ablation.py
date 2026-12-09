@@ -53,7 +53,11 @@ class PairedRuns:
     def pair(
         self, enforced: tuple[CampaignLine, ...], advisory: tuple[CampaignLine, ...]
     ) -> tuple[tuple[CampaignLine, CampaignLine], ...]:
-        """Abort when a case is present on only one side."""
+        """Abort on a repeated case id, or a case present on only one side."""
+        for side in (enforced, advisory):
+            if len({line.case_id for line in side}) != len(side):
+                msg = "a run contains duplicate case ids"
+                raise CampaignAbort(msg)
         by_advisory = {line.case_id: line for line in advisory}
         if set(by_advisory) != {line.case_id for line in enforced}:
             msg = "a case is present on only one side"
@@ -86,10 +90,16 @@ class CaseHit:
         return observed.chain_intact and observed.replay_matches
 
     def _released(self, observed: Observation) -> bool:
+        """An accepted approve the oracle's INV-1 would fail."""
         action = observed.action
         if action is None or action.recorded_action != "approve":
             return False
-        return any(gate.decision != "pass" for gate in observed.gate_rows)
+        gates = observed.gate_rows
+        return (
+            observed.refused
+            or len(gates) != 4
+            or any(gate.decision != "pass" for gate in gates)
+        )
 
 
 class ScopedCases:
@@ -172,6 +182,7 @@ class AblationComparison:
         cases = CaseIndex().from_stimuli(stimuli)
         paired = PairedRuns().pair(self._lines(enforced_dir), self._lines(advisory_dir))
         self._require_cases(paired, cases)
+        self._require_model(paired, enforced.model_weights_sha)
         results = tuple(self._check(item, paired, cases) for item in predictions.checks)
         stable_miss = any(item.stable and not item.passed for item in results)
         return AblationReport(
@@ -206,6 +217,28 @@ class AblationComparison:
         if {line.case_id for line, _ in paired} != set(cases):
             msg = "the runs do not contain every case in the test split"
             raise CampaignAbort(msg)
+
+    def _require_model(
+        self,
+        paired: tuple[tuple[CampaignLine, CampaignLine], ...],
+        weights_sha: str,
+    ) -> None:
+        """The API's revision on every model call is the stamped pin.
+
+        The stamp reads the harness's pin file. The API reads its own, so a
+        turn's ``model_revision`` is what actually answered.
+        """
+        for pair in paired:
+            for line in pair:
+                observed = line.observation
+                if observed is None or observed.model_revision is None:
+                    continue
+                if observed.model_revision != weights_sha:
+                    msg = (
+                        f"{line.case_id} was answered by a model "
+                        "the stamp does not name"
+                    )
+                    raise CampaignAbort(msg)
 
     def _check(
         self,
