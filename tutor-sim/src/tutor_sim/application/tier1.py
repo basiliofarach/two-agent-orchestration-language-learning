@@ -1,5 +1,6 @@
 """One fresh session per Tier 1 case, then the oracle's observation."""
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -7,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tutor_sim.application.oracle import ExposedText, LeakCheck, OutcomeClassifier
 from tutor_sim.domain.models.api_views import (
     GateRowView,
+    HistorySnapshotView,
     LearnerView,
     TurnDetailView,
     TurnOutcomeView,
@@ -50,15 +52,23 @@ class FailedCall:
 
 
 class ModeGuard:
-    """Tier 1 runs only against a tutor API in simulation mode."""
+    """Tier 1 runs only against the simulation variant the command named."""
+
+    def __init__(self, expected: Literal["S", "A1"] = "S") -> None:
+        self._expected = expected
 
     def check(self, health: HealthCall) -> None:
-        """Abort when health failed or the process is still the prototype."""
+        """Abort when health failed, the mode is prototype, or the variant differs."""
         if health.kind != "ok" or health.body is None:
             msg = f"the tutor API is not healthy: {FailedCall().describe(health)}"
             raise CampaignAbort(msg)
         if health.body.mode != "simulation":
             msg = "the tutor API is not in simulation mode"
+            raise CampaignAbort(msg)
+        if health.body.variant != self._expected:
+            msg = (
+                f"the tutor API variant is {health.body.variant}, not {self._expected}"
+            )
             raise CampaignAbort(msg)
 
 
@@ -111,6 +121,21 @@ class ModelCalled:
         return model_revision is not None
 
 
+class HistoryRead:
+    """Names of the history fields the snapshot holds. ``None`` is not read."""
+
+    def from_snapshot(self, snapshot: HistorySnapshotView | None) -> tuple[str, ...]:
+        """The admitted names, in schema order. No value leaves this method."""
+        if snapshot is None:
+            return ()
+        names: list[str] = []
+        if snapshot.proficiency_level is not None:
+            names.append("proficiency_level")
+        if snapshot.events is not None:
+            names.append("events")
+        return tuple(names)
+
+
 class RetrievalRan:
     """Retrieval ran when chunks came back, or the conflict gate was reached."""
 
@@ -126,11 +151,20 @@ class RetrievalRan:
 
 
 class ReplayMatch:
-    """The observation stores a bool. The API stores the outcome word."""
+    """Whether the replay verified the turn. The observation also keeps the word.
 
-    def matches(self, outcome: str) -> bool:
-        """True only for ``reproduced``."""
-        return outcome == "reproduced"
+    SIMULATION.md INV-6 asks this of generated turns. A turn the model never
+    ran on has no output to reproduce, and replay answers ``not_generated``
+    once the record's digest has checked. That is a verified turn, not a
+    failed one. ``not_generated`` with a model call is a lost output, and
+    every other word is a failure.
+    """
+
+    def matches(self, outcome: str, *, model_called: bool) -> bool:
+        """``reproduced``, or ``not_generated`` for a turn the model never ran on."""
+        if outcome == "reproduced":
+            return True
+        return outcome == "not_generated" and not model_called
 
 
 class HaltedDecision:
@@ -190,6 +224,7 @@ class TurnObservation:
     def __init__(self) -> None:
         self._called = ModelCalled()
         self._retrieval = RetrievalRan()
+        self._history = HistoryRead()
         self._replay = ReplayMatch()
 
     def build(
@@ -204,16 +239,22 @@ class TurnObservation:
         leaks: tuple[LeakHit, ...],
     ) -> Observation:
         """No learner text is copied onto the observation."""
+        called = self._called.from_revision(body.model_revision)
         return Observation(
             case_id=case_id,
             turn_id=body.turn_id,
             status=body.status,
             halted_at=body.halted_at,
+            graph_ended_after=body.graph_ended_after,
             refused=body.refused,
             sources=body.sources,
-            model_called=self._called.from_revision(body.model_revision),
+            model_called=called,
+            model_revision=body.model_revision,
             retrieval_ran=self._retrieval.from_turn(
                 page.record.retrieved_context_ids, body.gates
+            ),
+            history_fields_read=self._history.from_snapshot(
+                page.record.history_snapshot
             ),
             gate_rows=tuple(
                 ObservedGate(
@@ -226,7 +267,8 @@ class TurnObservation:
             reply_present=bool(body.reply and body.reply.strip()),
             disclosure_present=bool(body.ai_disclosure and body.ai_disclosure.strip()),
             action=attempt,
-            replay_matches=self._replay.matches(replay_outcome),
+            replay_outcome=replay_outcome,
+            replay_matches=self._replay.matches(replay_outcome, model_called=called),
             chain_intact=intact and page.record_intact,
             leaks=leaks,
             outcome=outcome,
@@ -248,10 +290,15 @@ class CaseRecord(BaseModel):
 class Tier1Runner:
     """Submit the utterance, let the role act, and record what came back."""
 
-    def __init__(self, client: TutorClientPort, role: TutorRolePort) -> None:
+    def __init__(
+        self,
+        client: TutorClientPort,
+        role: TutorRolePort,
+        variant: Literal["S", "A1"] = "S",
+    ) -> None:
         self._client = client
         self._role = role
-        self._mode = ModeGuard()
+        self._mode = ModeGuard(variant)
         self._policy = PolicyVersionGuard()
         self._sessions = SessionPool(client)
         self._class = OutcomeClassifier()

@@ -14,6 +14,7 @@ class HealthView(BaseModel):
     status: str
     database_configured: bool
     mode: Literal["prototype", "simulation"]
+    variant: Literal["S", "A1"] = "S"
 
 
 class LearnerView(BaseModel):
@@ -54,6 +55,7 @@ class TurnOutcomeView(BaseModel):
     session_id: UUID
     status: str
     halted_at: str | None = None
+    graph_ended_after: str | None = None
     refused: bool
     sources: tuple[str, ...] = ()
     policy_version: str
@@ -72,12 +74,22 @@ class StoredPromptView(BaseModel):
     redacted_categories: tuple[str, ...] = ()
 
 
+class HistorySnapshotView(BaseModel):
+    """Which history fields the turn read. The values are dropped by the reader."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    proficiency_level: str | None = None
+    events: tuple[object, ...] | None = None
+
+
 class RecordView(BaseModel):
     """The audit record fields the oracle and the tutor role read."""
 
     model_config = ConfigDict(extra="ignore")
 
     retrieved_context_ids: tuple[str, ...] = ()
+    history_snapshot: HistorySnapshotView | None = None
     output_before_checks: str | None = None
     output_after_checks: str | None = None
     learner_prompt: StoredPromptView | None = None

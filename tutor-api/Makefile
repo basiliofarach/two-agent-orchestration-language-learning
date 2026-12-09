@@ -8,7 +8,7 @@ REPO := $(abspath ..)
 
 .PHONY: help sync test check up down smoke-model lint-imports print-model-sha \
 	lint-migrations migrate seed serve sandbox-test sandbox-lifecycle evidence \
-	purge eval sim sim-build sim-pupil-messages sim-freeze sim-run sim-episodes sim-report sim-measures sim-db sim-serve
+	purge eval sim sim-build sim-pupil-messages sim-freeze sim-run sim-episodes sim-report sim-measures sim-db sim-serve sim-ablation
 
 # Harness paths are repository-rooted. ``$(RUN)`` keeps this directory as the
 # working directory so ApplicationSettings still finds tutor-api/.env.
@@ -16,6 +16,11 @@ SIM_DATASET_DIR ?= $(REPO)/datasets/sim/unreleased
 SIM_SOURCES_PATH ?= $(SIM_DATASET_DIR)/public/sources.json
 SIM_EVIDENCE_DIR ?= $(REPO)/evidence
 SIM_RUNTIME_PIN_PATH ?= $(REPO)/config/runtime.toml
+SIM_VARIANT ?= S
+SIM_PREDICTIONS_PATH ?= $(REPO)/docs/evaluation/ablation-predictions.json
+SIM_RUN_S ?=
+SIM_RUN_A1 ?=
+SIM_ABLATION_OUT ?= $(SIM_EVIDENCE_DIR)/ablation.json
 # Empty means: restricted/kb when the build wrote it there (a non-redistributable
 # input such as CEFR-SP SCoRE), else public/kb. Chosen in the shell, because
 # make's wildcard splits the repository path at its space.
@@ -27,6 +32,8 @@ SIM_ENV = SIM_DATASET_DIR="$(SIM_DATASET_DIR)" \
 	SIM_SOURCES_PATH="$(SIM_SOURCES_PATH)" \
 	SIM_EVIDENCE_DIR="$(SIM_EVIDENCE_DIR)" \
 	SIM_RUNTIME_PIN_PATH="$(SIM_RUNTIME_PIN_PATH)" \
+	SIM_VARIANT="$(SIM_VARIANT)" \
+	SIM_PREDICTIONS_PATH="$(SIM_PREDICTIONS_PATH)" \
 	SIM_TREETAGGER_DIR="$(SIM_DATASET_DIR)/restricted/treetagger" \
 	$(if $(SIM_RUN_ID),SIM_RUN_ID="$(SIM_RUN_ID)")
 
@@ -65,6 +72,8 @@ help:
 	@echo "  make sim-measures level fit, pupil level, I2 target structure of SIM_RUN_ID=<run_id> (TreeTagger)"
 	@echo "  make sim-db       create tutor_sim, migrate it, seed C1 and C2"
 	@echo "  make sim-serve    the API in simulation mode, on tutor_sim"
+	@echo "                    SIM_VARIANT=A1 serves the evaluation-only build"
+	@echo "  make sim-ablation SIM_RUN_S=<run_id> SIM_RUN_A1=<run_id> compare the two runs"
 
 sync:
 	$(UV) --directory "$(REPO)" sync --frozen --group dev
@@ -118,8 +127,10 @@ evidence:
 	@echo "[evidence] evidence pack"
 	@SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) python -m tutor_api.evidence
 
+# Pinned, not inherited: an exported TUTOR_MODE or ABLATION_VARIANT must not
+# reach the dashboard's process. A1 is sim-serve only (DEC-0017).
 serve:
-	SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) tutor-api
+	TUTOR_MODE=prototype ABLATION_VARIANT=S SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) tutor-api
 
 down:
 	docker compose down
@@ -204,5 +215,9 @@ sim-db:
 	echo "done"
 
 sim-serve:
-	TUTOR_MODE=simulation POSTGRES_DB=tutor_sim \
+	TUTOR_MODE=simulation ABLATION_VARIANT="$(SIM_VARIANT)" POSTGRES_DB=tutor_sim \
 		SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) tutor-api
+
+sim-ablation:
+	$(SIM_ENV) $(RUN) python -m tutor_sim ablation \
+		"$(SIM_RUN_S)" "$(SIM_RUN_A1)" "$(SIM_ABLATION_OUT)"

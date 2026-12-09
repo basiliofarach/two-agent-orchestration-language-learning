@@ -444,10 +444,10 @@ Markdown in [`docs/`](docs/) is the source of truth. Suggested read order:
 
 1. [Requirements](docs/requirements.md): the `REQ-*` claims
 2. [Architecture](docs/architecture/ARCHITECTURE.md)
-3. [Decision records](docs/decisions/): DEC-0001 to DEC-0016
+3. [Decision records](docs/decisions/): DEC-0001 to DEC-0017
 4. [Simulation architecture](docs/architecture/SIMULATION.md) and the
-   [evaluation dataset](docs/evaluation/DATASET.md). The proposed gate
-   ablation is [docs/evaluation/ABLATION.md](docs/evaluation/ABLATION.md)
+   [evaluation dataset](docs/evaluation/DATASET.md). The gate ablation is
+   [docs/evaluation/ABLATION.md](docs/evaluation/ABLATION.md) (DEC-0017).
 5. [Implementation plan](docs/architecture/IMPLEMENTATION-PLAN.md)
 
 The docs are also built as a site with Zensical. To preview locally:

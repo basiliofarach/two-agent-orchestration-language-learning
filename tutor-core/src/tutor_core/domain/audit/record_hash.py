@@ -63,9 +63,10 @@ class AuditRecordHash:
         ``gate_evaluations`` is covered when present, so a gate row cannot be
         edited without breaking the chain. An empty tuple is omitted, which
         keeps the digest of a record sealed before gate rows existed.
-        ``history_snapshot``, ``prompt_safety_flags`` and ``context_digest``
-        are covered when present and omitted when ``None``, for the same
-        reason. ``decoding_params.think`` is omitted when ``None``, and
+        ``history_snapshot``, ``prompt_safety_flags``, ``context_digest`` and
+        ``graph_ended_after`` are covered when present and omitted when
+        ``None``, for the same reason. ``decoding_params.think`` is omitted
+        when ``None``, and
         ``source_support.altered`` when empty, for the same reason.
 
         The prompt is written as the two fields the historical digest
@@ -88,6 +89,9 @@ class AuditRecordHash:
         if record.context_digest is None:
             # Rows sealed before the context digest hashed no such key.
             del payload["context_digest"]
+        if record.graph_ended_after is None:
+            # Rows sealed before the graph end hashed no such key.
+            del payload["graph_ended_after"]
         support = payload.get("source_support")
         if isinstance(support, dict) and not support.get("altered"):
             # Rows sealed before altered spans were recorded hashed no such key.

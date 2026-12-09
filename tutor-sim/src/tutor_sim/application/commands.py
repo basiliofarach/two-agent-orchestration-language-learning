@@ -8,6 +8,7 @@ from typing import Literal, TextIO, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from tutor_sim.application.ablation import AblationComparison
 from tutor_sim.application.build import DatasetBuild
 from tutor_sim.application.episode import (
     DuplicateEpisode,
@@ -63,6 +64,7 @@ from tutor_sim.application.realise import (
 )
 from tutor_sim.application.roles import TutorRoster, UnknownTutorRole
 from tutor_sim.application.run_files import LatestTier1Run, RunDirectory
+from tutor_sim.application.run_stamp import RunStampWriter
 from tutor_sim.application.tier1 import (
     CampaignAbort,
     ModeGuard,
@@ -131,7 +133,7 @@ class CampaignCommands:
         self._roster = roster
         self._errors = errors
 
-    def dispatch(self, command: str) -> int:
+    def dispatch(self, command: str, rest: tuple[str, ...] = ()) -> int:
         """Run one command. An unknown name is a usage error."""
         if command == "build":
             return self._built()
@@ -149,6 +151,8 @@ class CampaignCommands:
             return self._report()
         if command == "measures":
             return self._measures()
+        if command == "ablation":
+            return self._ablation(rest)
         self._errors.write(f"tutor_sim: {command} is not a command\n")
         return 2
 
@@ -312,7 +316,7 @@ class CampaignCommands:
         tree = self._verified()
         if tree is None:
             return 1
-        runner = Tier1Runner(tutor, self._role)
+        runner = Tier1Runner(tutor, self._role, self._settings.variant)
         learners = SimulationNamespace()
         cases = self._read(tree, "stimuli/test.jsonl")
         runs = RunDirectory(self._settings.evidence_dir)
@@ -321,6 +325,14 @@ class CampaignCommands:
         if opened is None:
             return 1
         run_id, done = opened
+        manifest = ManifestFile().load(self._root() / tree / "manifest.json")
+        try:
+            RunStampWriter(self._settings, self._model).place(
+                runs.path(run_id), manifest, tutor.health(), recorded=len(done)
+            )
+        except CampaignAbort as exc:
+            self._errors.write(f"tutor_sim: {exc}\n")
+            return 1
         trail = runs.path(run_id) / "campaign.jsonl"
         recorded: list[CampaignLine] = list(done)
         finished = {line.case_id for line in done}
@@ -367,6 +379,29 @@ class CampaignCommands:
             f"ran {len(rows)} Tier 1 cases ({errored} errored): "
             f"run {run_id} ({runs.path(run_id)})"
         )
+        return 0
+
+    def _ablation(self, rest: tuple[str, ...]) -> int:
+        """Compare one S run with one A1 run. The predictions file is not written."""
+        if len(rest) != 3:
+            self._errors.write(
+                "tutor_sim: ablation needs the S run, the A1 run, and an output path\n"
+            )
+            return 2
+        tree = self._verified()
+        if tree is None:
+            return 1
+        runs = RunDirectory(self._settings.evidence_dir)
+        try:
+            AblationComparison(self._settings.predictions_path).write(
+                runs.path(rest[0]),
+                runs.path(rest[1]),
+                Path(rest[2]),
+                self._read(tree, "stimuli/test.jsonl"),
+            )
+        except (CampaignAbort, OSError, ValidationError) as exc:
+            self._errors.write(f"tutor_sim: {exc}\n")
+            return 1
         return 0
 
     def _open_run(
@@ -450,7 +485,7 @@ class CampaignCommands:
                     tutor,
                     self._roster.role(spec.tutor_role),
                     self._model,
-                    ModeGuard(),
+                    ModeGuard(self._settings.variant),
                     transcripts,
                 )
                 record = runner.run(

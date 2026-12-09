@@ -62,6 +62,7 @@ class AuditRecordDecoder(RowReader):
             "history_snapshot": self._sealed.open_optional_json(row[18]),
             "prompt_safety_flags": self._sealed.open_optional_json(row[19]),
             "context_digest": row[20],
+            "graph_ended_after": row[21] if len(row) > 21 else None,
             "gate_evaluations": tuple(self._gate(gate) for gate in gates),
         }
         try:
@@ -127,7 +128,8 @@ class PostgresAuditQuery(BaseRepository, AuditQueryPort):
             output_before_checks, output_after_checks, ai_disclosure,
             refused, safety_flags, source_support,
             policy_version, previous_record_hash, record_hash, recorded_at,
-            history_snapshot, prompt_safety_flags, context_digest
+            history_snapshot, prompt_safety_flags, context_digest,
+            graph_ended_after
         """
 
     _TURNS = f"""

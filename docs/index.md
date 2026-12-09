@@ -20,7 +20,7 @@ no accompanying paper is required.
     oversight gates sits in the orchestration graph.
 
 [Decisions](decisions/README.md)
-:   Sixteen MADR records, DEC-0001 to DEC-0016 — what was chosen, what was
+:   Seventeen MADR records, DEC-0001 to DEC-0017 — what was chosen, what was
     rejected, and the reasoning. Superseded rather than edited.
 
 [Implementation plan](architecture/IMPLEMENTATION-PLAN.md)
@@ -35,10 +35,11 @@ no accompanying paper is required.
 Cite those identifiers from code, tests, and later decisions. Do not cite
 external section, figure, or table numbers.
 
-The [ablation](evaluation/ABLATION.md) is proposed beside the dataset: one
+The [ablation](evaluation/ABLATION.md) sits beside the dataset under
+[DEC-0017](decisions/0017-ablation-build-is-evaluation-only.md): one
 simulation-only build, A1, in which the four gates still run where they run
-now and a non-pass verdict no longer skips the next stage. It joins this
-read order when DEC-0017 is accepted.
+now and a non-pass verdict no longer skips the next stage. Variant S, the
+graph this read order describes, is unchanged.
 
 ## Regulatory scope
 

@@ -150,6 +150,11 @@ from tutor_core.application.services.session_surface import (
     SseEncoder,
     StreamSession,
 )
+from tutor_core.application.turn.admission import (
+    AdviseAdmission,
+    EnforceAdmission,
+    StageAdmission,
+)
 from tutor_core.application.turn.baseline import SessionBaselineCalculator
 from tutor_core.application.turn.guarded_generation import (
     GenerateIfConsistent,
@@ -644,6 +649,25 @@ class GenerationAgentProvider(Provider):
         )
 
 
+class StageAdmissionProvider(Provider):
+    """S or A1 for this process. Singleton: the variant is configuration."""
+
+    def provides(self) -> type:
+        return StageAdmission
+
+    def lifetime(self) -> Lifetime:
+        return Lifetime.SINGLETON
+
+    def requires(self) -> tuple[type, ...]:
+        return (ApplicationSettings,)
+
+    def create(self, resolved: Mapping[type, object]) -> object:
+        settings = cast(ApplicationSettings, resolved[ApplicationSettings])
+        if settings.ablation_variant == "A1":
+            return AdviseAdmission()
+        return EnforceAdmission()
+
+
 class OrchestratorProvider(Provider):
     """The LangGraph turn. Request-scoped: its gates read this request's card."""
 
@@ -662,6 +686,7 @@ class OrchestratorProvider(Provider):
             SensitivityHighStakesGate,
             DriftAnomalyGate,
             ClockPort,
+            StageAdmission,
         )
 
     def create(self, resolved: Mapping[type, object]) -> object:
@@ -680,6 +705,7 @@ class OrchestratorProvider(Provider):
                 registry.at("sensitivity_and_high_stakes"),
                 registry.at("drift_and_anomaly"),
                 clock=cast(ClockPort, resolved[ClockPort]),
+                admission=cast(StageAdmission, resolved[StageAdmission]),
             )
         )
 
@@ -783,10 +809,11 @@ class ApplicationContainer:
                 (KnowledgeBasePort, LearnerHistoryPort),
                 provides=RetrievalAgent,
             ),
+            StageAdmissionProvider(),
             ConstructorProvider(
                 RetrieveIfPermitted,
                 Lifetime.REQUEST,
-                (ContextPermissionGate, RetrievalAgent),
+                (ContextPermissionGate, RetrievalAgent, StageAdmission),
                 provides=RetrievalGuard,
             ),
             TemplateProvider(),
@@ -798,7 +825,7 @@ class ApplicationContainer:
             ConstructorProvider(
                 GenerateIfConsistent,
                 Lifetime.REQUEST,
-                (ConflictAmbiguityGate, GenerationAgent),
+                (ConflictAmbiguityGate, GenerationAgent, StageAdmission),
                 provides=GenerationGuard,
             ),
             OrchestratorProvider(),

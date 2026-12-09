@@ -1605,6 +1605,81 @@ class TurnAuditEvidence:
         )
 
 
+class GraphEndedAfter:
+    """The gate of the last node that ran. A name, not learner data.
+
+    Null on rows sealed before DEC-0017. The record hash omits it there.
+    The four names are the graph's nodes. ``halted_at`` stays the first
+    non-pass row and is not this column.
+    """
+
+    _REASON = (
+        "Gate name of the last node that ran. A name, not learner data, "
+        "on the same grounds as recorded_at (DEC-0017)."
+    )
+    _NAMES = (
+        "context_and_permission",
+        "conflict_and_ambiguity",
+        "sensitivity_and_high_stakes",
+        "drift_and_anomaly",
+    )
+
+    def statements(self) -> tuple[str, ...]:
+        """Register the exemption, then add the nullable name column."""
+        listed = ", ".join(f"'{name}'" for name in self._NAMES)
+        return (
+            f"""
+            INSERT INTO protected_column_exemption (
+                schema_name, table_name, column_name, reason, decision_ref
+            ) VALUES (
+                'public', 'turn_audit', 'graph_ended_after',
+                '{self._REASON}', 'DEC-0017'
+            )
+            ON CONFLICT (schema_name, table_name, column_name) DO NOTHING
+            """,
+            f"""
+            ALTER TABLE turn_audit
+                ADD COLUMN graph_ended_after text
+                    CONSTRAINT turn_audit_graph_ended_after_name
+                    CHECK (
+                        graph_ended_after IN ({listed})
+                    )
+            """,
+        )
+
+    def downgrade_statements(self) -> tuple[str, ...]:
+        """Drop the column and its exemption, only while no row holds a value.
+
+        A stored name is covered by that record's hash (DEC-0006). Dropping
+        it would leave the turn and its chain unverifiable, and upgrading
+        again restores only NULL. The lock holds until the drop commits, so
+        no turn can be sealed between the check and the drop.
+        """
+        return (
+            """
+            DO $downgrade$
+            BEGIN
+                LOCK TABLE turn_audit IN ACCESS EXCLUSIVE MODE;
+                IF EXISTS (
+                    SELECT 1 FROM turn_audit
+                    WHERE graph_ended_after IS NOT NULL
+                ) THEN
+                    RAISE EXCEPTION
+                        'graph_ended_after values are hashed and block this downgrade';
+                END IF;
+                ALTER TABLE turn_audit DROP COLUMN graph_ended_after;
+            END
+            $downgrade$
+            """,
+            """
+            DELETE FROM protected_column_exemption
+            WHERE schema_name = 'public'
+              AND table_name = 'turn_audit'
+              AND column_name = 'graph_ended_after'
+            """,
+        )
+
+
 class ReleaseRequiresPassedGates:
     """``guard_human_action`` also refuses approving a held or refused draft.
 

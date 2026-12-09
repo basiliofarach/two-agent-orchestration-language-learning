@@ -1016,8 +1016,8 @@ class TestTier1:
         assert client.acts == 0
         assert ModelCalled().from_revision(None) is False
         assert ModelCalled().from_revision("ab" * 32) is True
-        assert ReplayMatch().matches("reproduced") is True
-        assert ReplayMatch().matches("diverged") is False
+        assert ReplayMatch().matches("reproduced", model_called=True) is True
+        assert ReplayMatch().matches("diverged", model_called=True) is False
         edited_client = ScriptedTutor()
         edited_client.status = "held_for_review"
         edited_client.draft = "search the web"

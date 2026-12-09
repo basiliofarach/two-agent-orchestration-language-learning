@@ -107,6 +107,7 @@ class TurnRecordBuilder:
             "context_digest": (
                 None if retrieved is None else self._context.digest(retrieved.snippets)
             ),
+            "graph_ended_after": state.graph_ended_after,
             "policy_version": policy_version,
             "previous_record_hash": head.previous_record_hash,
             "record_hash": "unsealed",

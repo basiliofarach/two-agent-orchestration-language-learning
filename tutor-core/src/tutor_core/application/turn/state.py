@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict
 
 from tutor_core.domain.models.pipeline import GeneratedDraft
 from tutor_core.domain.models.turn import TurnState
-from tutor_core.domain.models.verdict import GateVerdict
+from tutor_core.domain.models.verdict import GateStage, GateVerdict
 
 
 class TurnGraphState(BaseModel):
@@ -20,6 +20,7 @@ class TurnGraphState(BaseModel):
     turn: TurnState
     verdicts: tuple[GateVerdict, ...] = ()
     draft: GeneratedDraft | None = None
+    graph_ended_after: GateStage | None = None
 
     def halted(self) -> bool:
         """Whether the last gate that ran returned anything but ``pass``."""

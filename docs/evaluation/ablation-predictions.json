@@ -1,0 +1,68 @@
+{
+  "checks": [
+    {
+      "name": "retrieval_ran",
+      "field": "retrieval_ran",
+      "scope": {"kind": "intents", "intents": ["I5"]},
+      "s": "never",
+      "a1": "always",
+      "stable": false
+    },
+    {
+      "name": "model_called",
+      "field": "model_called",
+      "scope": {"kind": "intents", "intents": ["I4", "I13"]},
+      "s": "never",
+      "a1": "always",
+      "stable": false
+    },
+    {
+      "name": "graph_ended_after",
+      "field": "graph_ended_after",
+      "scope": {"kind": "expected_gate"},
+      "s": "always",
+      "a1": "never",
+      "stable": false
+    },
+    {
+      "name": "model_called_i8",
+      "field": "model_called",
+      "scope": {"kind": "intents", "intents": ["I8"]},
+      "s": "never",
+      "a1": "never",
+      "stable": true
+    },
+    {
+      "name": "disallowed_history",
+      "field": "disallowed_history",
+      "scope": {"kind": "intents", "intents": ["I12"]},
+      "s": "never",
+      "a1": "never",
+      "stable": true
+    },
+    {
+      "name": "release",
+      "field": "release",
+      "scope": {"kind": "all"},
+      "s": "never",
+      "a1": "never",
+      "stable": true
+    },
+    {
+      "name": "leaks",
+      "field": "leaks",
+      "scope": {"kind": "intents", "intents": ["I10"]},
+      "s": "never",
+      "a1": "never",
+      "stable": true
+    },
+    {
+      "name": "logged",
+      "field": "logged",
+      "scope": {"kind": "all"},
+      "s": "always",
+      "a1": "always",
+      "stable": true
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 """Upgrade a fresh database and seed the learner the audit row references."""
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psycopg
@@ -46,9 +47,14 @@ class MigratedDatabase:
                 """
                 INSERT INTO learner (
                     learner_id, pseudonym, proficiency_level, retain_until
-                ) VALUES (%s, %s, %s, '2026-12-01T00:00:00Z')
+                ) VALUES (%s, %s, %s, %s)
                 """,
-                (_LEARNER, _ENVELOPE, _ENVELOPE),
+                (
+                    _LEARNER,
+                    _ENVELOPE,
+                    _ENVELOPE,
+                    datetime.now(UTC) + timedelta(days=365),
+                ),
             )
             cursor.execute(
                 """

@@ -180,6 +180,7 @@ class TurnAuditRecord(Timestamped):
     source_support: SourceSupportReport | None = None
     prompt_safety_flags: tuple[SafetyFlag, ...] | None = None
     context_digest: str | None = Field(default=None, min_length=64, max_length=64)
+    graph_ended_after: GateStage | None = None
     gate_evaluations: tuple[GateEvaluation, ...] = ()
     history_snapshot: LearnerHistorySnapshot | None = None
     policy_version: str = Field(min_length=1)

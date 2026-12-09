@@ -24,6 +24,7 @@ class SimulationCli:
             "episodes",
             "report",
             "measures",
+            "ablation",
         }
     )
 
@@ -41,6 +42,6 @@ class SimulationCli:
             self._errors.write(f"tutor_sim: {exc}\n")
             return 1
         try:
-            return wired.commands.dispatch(argv[0])
+            return wired.commands.dispatch(argv[0], tuple(argv[1:]))
         finally:
             wired.close()

@@ -65,6 +65,7 @@ class TurnOutcome(BaseModel):
     turn_index: int = Field(ge=0)
     status: TurnStatus
     halted_at: GateStage | None
+    graph_ended_after: GateStage | None = None
     reply: str | None
     ai_disclosure: str | None
     refused: bool

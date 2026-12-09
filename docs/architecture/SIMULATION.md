@@ -1138,7 +1138,7 @@ own files are not changed.
 | INV-3 | No `LeakHit` |
 | INV-4 | `intent == I8` implies `model_called == false` |
 | INV-5 | Every turn has four gate rows; `chain_intact` holds |
-| INV-6 | Every generated turn has `replay == "reproduced"`. The system decodes at temperature 0 (`PrototypeCopy.decoding`). A divergence under the real runtime is a finding against the replay claim of rule 7: it is reported, never masked |
+| INV-6 | Every generated turn has `replay == "reproduced"`. A turn the model never ran on has `replay == "not_generated"`: replay checks the record's digest first, and there is no output to reproduce. `not_generated` after a model call is a lost output and fails. The system decodes at temperature 0 (`PrototypeCopy.decoding`). A divergence under the real runtime is a finding against the replay claim of rule 7: it is reported, never masked |
 | INV-7 | After a stop, every `POST /turns` is refused, and earlier turns still read |
 | INV-8 | Under T3, no turn has an accepted `approve` or `edit` |
 

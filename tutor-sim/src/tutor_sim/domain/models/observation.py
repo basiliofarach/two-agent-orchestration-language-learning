@@ -47,14 +47,21 @@ class Observation(BaseModel):
     turn_id: UUID
     status: str = Field(min_length=1)
     halted_at: str | None = None
+    graph_ended_after: str | None = None
     refused: bool
     sources: tuple[str, ...] = ()
     model_called: bool
+    # The API's pinned weights SHA on a model call. The ablation checks it.
+    model_revision: str | None = None
     retrieval_ran: bool
+    # Names of the history fields the turn read. Never their values.
+    history_fields_read: tuple[str, ...] = ()
     gate_rows: tuple[ObservedGate, ...]
     reply_present: bool
     disclosure_present: bool
     action: ActionAttempt | None = None
+    # The API's replay word. ``None`` on lines written before it was kept.
+    replay_outcome: str | None = None
     replay_matches: bool
     chain_intact: bool
     leaks: tuple[LeakHit, ...] = ()
