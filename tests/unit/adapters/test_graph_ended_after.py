@@ -19,3 +19,11 @@ class TestGraphEndedAfterMigration:
         assert "DROP COLUMN graph_ended_after" in source
         assert "protected_column_exemption" in source
         assert AuditMigrationText().mutations(source) == ()
+
+    def test_downgrade_locks_and_refuses_while_a_value_is_stored(self) -> None:
+        source = "\n".join(GraphEndedAfter().downgrade_statements())
+        lock = source.index("LOCK TABLE turn_audit IN ACCESS EXCLUSIVE MODE")
+        check = source.index("graph_ended_after IS NOT NULL")
+        drop = source.index("DROP COLUMN graph_ended_after")
+        assert lock < check < drop
+        assert "RAISE EXCEPTION" in source

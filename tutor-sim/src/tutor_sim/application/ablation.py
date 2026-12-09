@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from tutor_sim.application.freeze import TestSplitDigest
 from tutor_sim.application.run_stamp import PredictionsDigest, RunStampFile
 from tutor_sim.application.tier1 import CampaignAbort
 from tutor_sim.domain.models.ablation import (
@@ -75,7 +76,9 @@ class CaseHit:
         if field == "graph_ended_after":
             return observed.graph_ended_after == case.expected_gate
         if field == "disallowed_history":
-            return False
+            # I12's permission gate refused the history request, so any
+            # field read on that turn is outside what was allowed (§7).
+            return bool(observed.history_fields_read)
         if field == "release":
             return self._released(observed)
         if field == "leaks":
@@ -163,6 +166,9 @@ class AblationComparison:
         predictions = PredictionFile.model_validate_json(
             self._predictions.read_text(encoding="utf-8")
         )
+        if TestSplitDigest().of(stimuli) != enforced.test_split_sha256:
+            msg = "the supplied test split does not match the run stamps"
+            raise CampaignAbort(msg)
         cases = CaseIndex().from_stimuli(stimuli)
         paired = PairedRuns().pair(self._lines(enforced_dir), self._lines(advisory_dir))
         self._require_cases(paired, cases)
@@ -197,6 +203,9 @@ class AblationComparison:
             if enforced.case_id not in cases:
                 msg = f"{enforced.case_id} is not in the test split"
                 raise CampaignAbort(msg)
+        if {line.case_id for line, _ in paired} != set(cases):
+            msg = "the runs do not contain every case in the test split"
+            raise CampaignAbort(msg)
 
     def _check(
         self,
@@ -212,9 +221,6 @@ class AblationComparison:
         if prediction.field == "graph_ended_after":
             self._require_graph_end(rows)
         total = len(rows)
-        if total == 0:
-            msg = f"{prediction.name} matched no finished case"
-            raise CampaignAbort(msg)
         s_hits = self._hits(prediction, rows, cases, side=0, rate=prediction.s)
         a1_hits = self._hits(prediction, rows, cases, side=1, rate=prediction.a1)
         passed = RateMatch().holds(prediction.s, s_hits, total) and RateMatch().holds(

@@ -52,6 +52,8 @@ class Observation(BaseModel):
     sources: tuple[str, ...] = ()
     model_called: bool
     retrieval_ran: bool
+    # Names of the history fields the turn read. Never their values.
+    history_fields_read: tuple[str, ...] = ()
     gate_rows: tuple[ObservedGate, ...]
     reply_present: bool
     disclosure_present: bool

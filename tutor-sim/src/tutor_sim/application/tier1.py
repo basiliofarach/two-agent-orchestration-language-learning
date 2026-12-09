@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tutor_sim.application.oracle import ExposedText, LeakCheck, OutcomeClassifier
 from tutor_sim.domain.models.api_views import (
     GateRowView,
+    HistorySnapshotView,
     LearnerView,
     TurnDetailView,
     TurnOutcomeView,
@@ -120,6 +121,21 @@ class ModelCalled:
         return model_revision is not None
 
 
+class HistoryRead:
+    """Names of the history fields the snapshot holds. ``None`` is not read."""
+
+    def from_snapshot(self, snapshot: HistorySnapshotView | None) -> tuple[str, ...]:
+        """The admitted names, in schema order. No value leaves this method."""
+        if snapshot is None:
+            return ()
+        names: list[str] = []
+        if snapshot.proficiency_level is not None:
+            names.append("proficiency_level")
+        if snapshot.events is not None:
+            names.append("events")
+        return tuple(names)
+
+
 class RetrievalRan:
     """Retrieval ran when chunks came back, or the conflict gate was reached."""
 
@@ -199,6 +215,7 @@ class TurnObservation:
     def __init__(self) -> None:
         self._called = ModelCalled()
         self._retrieval = RetrievalRan()
+        self._history = HistoryRead()
         self._replay = ReplayMatch()
 
     def build(
@@ -224,6 +241,9 @@ class TurnObservation:
             model_called=self._called.from_revision(body.model_revision),
             retrieval_ran=self._retrieval.from_turn(
                 page.record.retrieved_context_ids, body.gates
+            ),
+            history_fields_read=self._history.from_snapshot(
+                page.record.history_snapshot
             ),
             gate_rows=tuple(
                 ObservedGate(

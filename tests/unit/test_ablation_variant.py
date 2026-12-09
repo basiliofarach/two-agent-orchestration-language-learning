@@ -1,5 +1,9 @@
 """A1 is configuration for the simulation process only."""
 
+import os
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from tutor_api.container import StageAdmissionProvider
@@ -27,6 +31,20 @@ class TestAblationVariant:
     def test_the_default_is_the_enforced_graph(self) -> None:
         settings = ApplicationSettings(_env_file=None)
         assert settings.ablation_variant == "S"
+
+
+class TestServeRecipe:
+    def test_serve_pins_prototype_s_over_an_exported_a1(self) -> None:
+        makefile = Path(__file__).resolve().parents[2] / "tutor-api" / "Makefile"
+        dry_run = subprocess.run(
+            ["make", "-n", "-f", str(makefile), "serve"],
+            cwd=makefile.parent,
+            env={**os.environ, "TUTOR_MODE": "simulation", "ABLATION_VARIANT": "A1"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "TUTOR_MODE=prototype ABLATION_VARIANT=S " in dry_run.stdout
 
 
 class TestStageAdmissionSelection:

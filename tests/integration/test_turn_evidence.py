@@ -198,6 +198,14 @@ class TestEvidenceMigration:
             MigratedDatabase().downgrade(dashboard.served.url, self._BEFORE)
         assert "context_digest" in self.columns(dashboard.served.url)
 
+    async def test_a_stored_graph_end_refuses_the_downgrade(
+        self, dashboard: Dashboard
+    ) -> None:
+        dashboard.turn()
+        with pytest.raises(Exception, match="graph_ended_after values are hashed"):
+            MigratedDatabase().downgrade(dashboard.served.url, "b7e2c4a91d05")
+        assert "graph_ended_after" in self.columns(dashboard.served.url)
+
 
 @pytest.fixture
 async def flagged(fresh_database: str) -> Served:

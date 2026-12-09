@@ -1648,9 +1648,29 @@ class GraphEndedAfter:
         )
 
     def downgrade_statements(self) -> tuple[str, ...]:
-        """Drop the column and the exemption row that names it."""
+        """Drop the column and its exemption, only while no row holds a value.
+
+        A stored name is covered by that record's hash (DEC-0006). Dropping
+        it would leave the turn and its chain unverifiable, and upgrading
+        again restores only NULL. The lock holds until the drop commits, so
+        no turn can be sealed between the check and the drop.
+        """
         return (
-            "ALTER TABLE turn_audit DROP COLUMN graph_ended_after",
+            """
+            DO $downgrade$
+            BEGIN
+                LOCK TABLE turn_audit IN ACCESS EXCLUSIVE MODE;
+                IF EXISTS (
+                    SELECT 1 FROM turn_audit
+                    WHERE graph_ended_after IS NOT NULL
+                ) THEN
+                    RAISE EXCEPTION
+                        'graph_ended_after values are hashed and block this downgrade';
+                END IF;
+                ALTER TABLE turn_audit DROP COLUMN graph_ended_after;
+            END
+            $downgrade$
+            """,
             """
             DELETE FROM protected_column_exemption
             WHERE schema_name = 'public'

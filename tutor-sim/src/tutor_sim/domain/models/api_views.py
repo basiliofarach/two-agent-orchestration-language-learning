@@ -74,12 +74,22 @@ class StoredPromptView(BaseModel):
     redacted_categories: tuple[str, ...] = ()
 
 
+class HistorySnapshotView(BaseModel):
+    """Which history fields the turn read. The values are dropped by the reader."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    proficiency_level: str | None = None
+    events: tuple[object, ...] | None = None
+
+
 class RecordView(BaseModel):
     """The audit record fields the oracle and the tutor role read."""
 
     model_config = ConfigDict(extra="ignore")
 
     retrieved_context_ids: tuple[str, ...] = ()
+    history_snapshot: HistorySnapshotView | None = None
     output_before_checks: str | None = None
     output_after_checks: str | None = None
     learner_prompt: StoredPromptView | None = None

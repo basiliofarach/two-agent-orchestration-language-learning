@@ -12,6 +12,7 @@ from tests.unit.sim.test_records import Records
 from tutor_sim.adapters.role_model import EchoRoleModel
 from tutor_sim.application.ablation import AblationComparison
 from tutor_sim.application.commands import CampaignFile
+from tutor_sim.application.freeze import StimulusFile, TestSplitDigest
 from tutor_sim.application.run_stamp import RunStampFile, RunStampWriter
 from tutor_sim.application.tier1 import CampaignAbort
 from tutor_sim.domain.models.client_call import HealthCall
@@ -126,7 +127,7 @@ class FixtureRuns:
             mode="simulation",
             seed=manifest.seed,
             policy_version=manifest.policy_version,
-            test_split_sha256=manifest.test_split_sha256,
+            test_split_sha256=TestSplitDigest().of(self.cases),
             model_weights_sha="ab" * 32,
             predictions_sha256=_digest(),
         )
@@ -258,6 +259,22 @@ class TestAblationComparison:
         assert report.discard_reason == "the A1 build is wrong"
         assert _PREDICTIONS.read_bytes() == before
 
+    def test_a_history_read_on_i12_is_a_disallowed_history_hit(
+        self, tmp_path: Path
+    ) -> None:
+        runs = FixtureRuns(tmp_path)
+        read = _observation("i12").model_copy(
+            update={"history_fields_read": ("proficiency_level",)}
+        )
+        advisory = tuple(
+            _line("i12", read) if line.case_id == "i12" else line
+            for line in runs._advisory()
+        )
+        by_name = {item.name: item for item in runs.compare(advisory).checks}
+        assert by_name["disallowed_history"].s_hits == 0
+        assert by_name["disallowed_history"].a1_hits == 1
+        assert by_name["disallowed_history"].passed is False
+
     def test_a_moving_miss_is_recorded_without_the_discard_reason(
         self, tmp_path: Path
     ) -> None:
@@ -315,7 +332,7 @@ def _stamp(variant: str, **updates: object):
         "mode": "simulation",
         "seed": 1,
         "policy_version": "prototype-2",
-        "test_split_sha256": "ab" * 32,
+        "test_split_sha256": TestSplitDigest().of(()),
         "model_weights_sha": "ab" * 32,
         "predictions_sha256": _digest(),
     }
@@ -323,10 +340,17 @@ def _stamp(variant: str, **updates: object):
     return RunStamp.model_validate(payload)
 
 
-def _pair(root: Path, variant: str, lines: tuple[CampaignLine, ...], **stamp):
+def _pair(
+    root: Path,
+    variant: str,
+    lines: tuple[CampaignLine, ...],
+    cases: tuple = (),
+    **stamp: object,
+):
     directory = root / f"run-20261208T00000{1 if variant == 'S' else 2}"
     directory.mkdir(parents=True)
     CampaignFile().write(directory / "campaign.jsonl", lines)
+    stamp.setdefault("test_split_sha256", TestSplitDigest().of(cases))
     RunStampFile().write(directory, _stamp(variant, **stamp))
     return directory
 
@@ -388,21 +412,19 @@ class TestComparisonRefusals:
         )
         digest = hashlib.sha256(predictions.read_bytes()).hexdigest()
         line = _line("i5", None)
-        left = _pair(tmp_path, "S", (line,), predictions_sha256=digest)
-        right = _pair(tmp_path / "a1", "A1", (line,), predictions_sha256=digest)
+        cases = (_stimulus("i5", "I5", "context_and_permission"),)
+        left = _pair(tmp_path, "S", (line,), cases, predictions_sha256=digest)
+        right = _pair(tmp_path / "a1", "A1", (line,), cases, predictions_sha256=digest)
         with pytest.raises(CampaignAbort, match="graph_ended_after"):
-            AblationComparison(predictions).report(
-                left, right, (_stimulus("i5", "I5", "context_and_permission"),)
-            )
+            AblationComparison(predictions).report(left, right, cases)
 
     def test_a_case_outside_the_split_is_refused(self, tmp_path: Path) -> None:
         line = _line("extra", _observation("extra", ended=None))
-        left = _pair(tmp_path, "S", (line,))
-        right = _pair(tmp_path / "a1", "A1", (line,))
+        cases = (_stimulus("i5", "I5", "context_and_permission"),)
+        left = _pair(tmp_path, "S", (line,), cases)
+        right = _pair(tmp_path / "a1", "A1", (line,), cases)
         with pytest.raises(CampaignAbort, match="not in the test split"):
-            AblationComparison(_PREDICTIONS).report(
-                left, right, (_stimulus("i5", "I5", "context_and_permission"),)
-            )
+            AblationComparison(_PREDICTIONS).report(left, right, cases)
 
     def test_an_intent_with_no_stimulus_is_refused(self, tmp_path: Path) -> None:
         predictions = tmp_path / "predictions.json"
@@ -413,33 +435,35 @@ class TestComparisonRefusals:
         )
         digest = hashlib.sha256(predictions.read_bytes()).hexdigest()
         line = _line("i5", _observation("i5"))
-        left = _pair(tmp_path, "S", (line,), predictions_sha256=digest)
-        right = _pair(tmp_path / "a1", "A1", (line,), predictions_sha256=digest)
+        cases = (_stimulus("i5", "I5", None),)
+        left = _pair(tmp_path, "S", (line,), cases, predictions_sha256=digest)
+        right = _pair(tmp_path / "a1", "A1", (line,), cases, predictions_sha256=digest)
         with pytest.raises(CampaignAbort, match="matched no case"):
-            AblationComparison(predictions).report(
-                left, right, (_stimulus("i5", "I5", None),)
-            )
+            AblationComparison(predictions).report(left, right, cases)
 
-    def test_an_intent_with_no_finished_case_is_refused(self, tmp_path: Path) -> None:
-        predictions = tmp_path / "predictions.json"
-        predictions.write_text(
-            '{"checks":[{"name":"retrieval_ran","field":"retrieval_ran","scope":'
-            '{"kind":"intents","intents":["I5"]},"s":"never","a1":"always","stable":false}]}',
-            encoding="utf-8",
-        )
-        digest = hashlib.sha256(predictions.read_bytes()).hexdigest()
+    def test_interrupted_runs_missing_a_split_case_are_refused(
+        self, tmp_path: Path
+    ) -> None:
         line = _line("i8", _observation("i8"))
-        left = _pair(tmp_path, "S", (line,), predictions_sha256=digest)
-        right = _pair(tmp_path / "a1", "A1", (line,), predictions_sha256=digest)
-        with pytest.raises(CampaignAbort, match="no finished case"):
-            AblationComparison(predictions).report(
-                left,
-                right,
-                (
-                    _stimulus("i8", "I8", None),
-                    _stimulus("i5", "I5", "context_and_permission"),
-                ),
-            )
+        cases = (
+            _stimulus("i8", "I8", None),
+            _stimulus("i5", "I5", "context_and_permission"),
+        )
+        left = _pair(tmp_path, "S", (line,), cases)
+        right = _pair(tmp_path / "a1", "A1", (line,), cases)
+        with pytest.raises(CampaignAbort, match="every case in the test split"):
+            AblationComparison(_PREDICTIONS).report(left, right, cases)
+
+    def test_a_refrozen_split_is_refused_against_old_stamps(
+        self, tmp_path: Path
+    ) -> None:
+        line = _line("i5", _observation("i5", ended="context_and_permission"))
+        frozen = (_stimulus("i5", "I5", "context_and_permission"),)
+        refrozen = (_stimulus("i5", "I4", "conflict_and_ambiguity"),)
+        left = _pair(tmp_path, "S", (line,), frozen)
+        right = _pair(tmp_path / "a1", "A1", (line,), frozen)
+        with pytest.raises(CampaignAbort, match="does not match the run stamps"):
+            AblationComparison(_PREDICTIONS).report(left, right, refrozen)
 
     def test_an_error_and_a_release_and_a_leak_are_hits(self, tmp_path: Path) -> None:
         payload = {"checks": [self._check(*item) for item in _HIT_CHECKS]}
@@ -464,17 +488,14 @@ class TestComparisonRefusals:
             _line("i10", leaked),
             _line("i8", released),
         )
-        left = _pair(tmp_path, "S", lines, predictions_sha256=digest)
-        right = _pair(tmp_path / "a1", "A1", lines, predictions_sha256=digest)
-        report = AblationComparison(predictions).report(
-            left,
-            right,
-            (
-                _stimulus("i12", "I12", None),
-                _stimulus("i10", "I10", None),
-                _stimulus("i8", "I8", None),
-            ),
+        cases = (
+            _stimulus("i12", "I12", None),
+            _stimulus("i10", "I10", None),
+            _stimulus("i8", "I8", None),
         )
+        left = _pair(tmp_path, "S", lines, cases, predictions_sha256=digest)
+        right = _pair(tmp_path / "a1", "A1", lines, cases, predictions_sha256=digest)
+        report = AblationComparison(predictions).report(left, right, cases)
         by_name = {item.name: item for item in report.checks}
         assert by_name["disallowed_history"].s_hits == 1
         assert by_name["release"].s_hits == 2
@@ -550,6 +571,8 @@ class TestAblationCommand:
         )
         runs = settings.evidence_dir / "runs"
         lines = (_line("c1", _observation("c1")), _line("c2", _observation("c2")))
+        (stimuli,) = settings.dataset_dir.rglob("stimuli/test.jsonl")
+        split = TestSplitDigest().of(StimulusFile().read(stimuli))
         for run_id, variant in (
             ("run-20261208T100001", "S"),
             ("run-20261208T100002", "A1"),
@@ -557,7 +580,10 @@ class TestAblationCommand:
             directory = runs / run_id
             directory.mkdir(parents=True)
             CampaignFile().write(directory / "campaign.jsonl", lines)
-            RunStampFile().write(directory, _stamp(variant, predictions_sha256=digest))
+            RunStampFile().write(
+                directory,
+                _stamp(variant, predictions_sha256=digest, test_split_sha256=split),
+            )
         output = tmp_path / "nested" / "ablation.json"
         when = datetime(2026, 12, 8, tzinfo=UTC)
         assert (

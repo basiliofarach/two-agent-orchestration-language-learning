@@ -127,8 +127,10 @@ evidence:
 	@echo "[evidence] evidence pack"
 	@SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) python -m tutor_api.evidence
 
+# Pinned, not inherited: an exported TUTOR_MODE or ABLATION_VARIANT must not
+# reach the dashboard's process. A1 is sim-serve only (DEC-0017).
 serve:
-	SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) tutor-api
+	TUTOR_MODE=prototype ABLATION_VARIANT=S SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) tutor-api
 
 down:
 	docker compose down
