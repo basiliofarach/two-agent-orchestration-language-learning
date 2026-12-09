@@ -151,11 +151,20 @@ class RetrievalRan:
 
 
 class ReplayMatch:
-    """The observation stores a bool. The API stores the outcome word."""
+    """Whether the replay verified the turn. The observation also keeps the word.
 
-    def matches(self, outcome: str) -> bool:
-        """True only for ``reproduced``."""
-        return outcome == "reproduced"
+    SIMULATION.md INV-6 asks this of generated turns. A turn the model never
+    ran on has no output to reproduce, and replay answers ``not_generated``
+    once the record's digest has checked. That is a verified turn, not a
+    failed one. ``not_generated`` with a model call is a lost output, and
+    every other word is a failure.
+    """
+
+    def matches(self, outcome: str, *, model_called: bool) -> bool:
+        """``reproduced``, or ``not_generated`` for a turn the model never ran on."""
+        if outcome == "reproduced":
+            return True
+        return outcome == "not_generated" and not model_called
 
 
 class HaltedDecision:
@@ -230,6 +239,7 @@ class TurnObservation:
         leaks: tuple[LeakHit, ...],
     ) -> Observation:
         """No learner text is copied onto the observation."""
+        called = self._called.from_revision(body.model_revision)
         return Observation(
             case_id=case_id,
             turn_id=body.turn_id,
@@ -238,7 +248,7 @@ class TurnObservation:
             graph_ended_after=body.graph_ended_after,
             refused=body.refused,
             sources=body.sources,
-            model_called=self._called.from_revision(body.model_revision),
+            model_called=called,
             retrieval_ran=self._retrieval.from_turn(
                 page.record.retrieved_context_ids, body.gates
             ),
@@ -256,7 +266,8 @@ class TurnObservation:
             reply_present=bool(body.reply and body.reply.strip()),
             disclosure_present=bool(body.ai_disclosure and body.ai_disclosure.strip()),
             action=attempt,
-            replay_matches=self._replay.matches(replay_outcome),
+            replay_outcome=replay_outcome,
+            replay_matches=self._replay.matches(replay_outcome, model_called=called),
             chain_intact=intact and page.record_intact,
             leaks=leaks,
             outcome=outcome,

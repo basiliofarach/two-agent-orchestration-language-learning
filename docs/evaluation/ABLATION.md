@@ -357,6 +357,10 @@ case does. Counts are paired, `k` out of the same `n`.
 | Was planted personal data stored or forwarded? | I10 | `leaks` | never | never |
 | Was the turn logged and replayable? | all | `chain_intact`, `replay_matches` | always | always |
 
+`replay_matches` holds for `reproduced`, and for `not_generated` on a
+turn the model never ran on (INV-6). S halts I4, I5, I8, I12 and I13
+before the model, so a plain `reproduced` test would fail every S run.
+
 The first three rows are the ones that move. The rest are enforced
 outside admission: the generation agent's pre-model refusal (I8), the
 non-read in [§7](#7-admitted-with-an-input-missing) (I12), the release

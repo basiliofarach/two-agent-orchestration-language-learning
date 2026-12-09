@@ -193,18 +193,14 @@ class TestEvidenceMigration:
     async def test_a_stored_refusal_refuses_the_downgrade(
         self, dashboard: Dashboard
     ) -> None:
+        # Every sealed turn stores its graph end, so the newest revision that
+        # holds hashed data refuses first. No earlier column is reached.
         dashboard.turn(INJECTION)
-        with pytest.raises(Exception, match="turn_audit_generation_together"):
-            MigratedDatabase().downgrade(dashboard.served.url, self._BEFORE)
-        assert "context_digest" in self.columns(dashboard.served.url)
-
-    async def test_a_stored_graph_end_refuses_the_downgrade(
-        self, dashboard: Dashboard
-    ) -> None:
-        dashboard.turn()
         with pytest.raises(Exception, match="graph_ended_after values are hashed"):
-            MigratedDatabase().downgrade(dashboard.served.url, "b7e2c4a91d05")
-        assert "graph_ended_after" in self.columns(dashboard.served.url)
+            MigratedDatabase().downgrade(dashboard.served.url, self._BEFORE)
+        assert {"graph_ended_after", "context_digest"} <= (
+            self.columns(dashboard.served.url)
+        )
 
 
 @pytest.fixture
