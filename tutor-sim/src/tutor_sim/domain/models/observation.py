@@ -47,6 +47,7 @@ class Observation(BaseModel):
     turn_id: UUID
     status: str = Field(min_length=1)
     halted_at: str | None = None
+    graph_ended_after: str | None = None
     refused: bool
     sources: tuple[str, ...] = ()
     model_called: bool

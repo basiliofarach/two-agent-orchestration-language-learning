@@ -55,6 +55,11 @@ prompts. Reports without altered spans hash as before. The envelope values
 are not part of the versioned policy card, so the policy version is
 unchanged. Recording the envelope on the card is a known gap.
 
+*Amended:* 2026-12-08 — the graph this record describes is variant S.
+[DEC-0017](0017-ablation-build-is-evaluation-only.md) adds an
+evaluation-only build, A1, that logs the same verdicts and continues.
+`make serve` cannot select it. A turn with any non-pass row is still held.
+
 ## Context
 
 REQ-GATES specifies four oversight gates. Their positions in the pipeline are

@@ -88,6 +88,7 @@ class TestHealthRouter:
             "status": "ok",
             "database_configured": True,
             "mode": "prototype",
+            "variant": "S",
         }
 
     def test_settings_are_injected_not_constructed(self) -> None:
@@ -102,6 +103,7 @@ class TestHealthRouter:
             "status": "ok",
             "database_configured": False,
             "mode": "prototype",
+            "variant": "S",
         }
 
     def test_the_real_container_wires_the_route(self) -> None:
@@ -171,10 +173,13 @@ class SimulationModeSettings(ConfiguredSettingsProvider):
             postgres_user="tutor_owner",
             postgres_db="tutor",
             tutor_mode="simulation",
+            ablation_variant="A1",
         )
 
 
 class TestSimulationMode:
     def test_health_reports_simulation_mode(self) -> None:
         with _client(SimulationModeSettings()) as started:
-            assert started.get("/health").json()["mode"] == "simulation"
+            body = started.get("/health").json()
+        assert body["mode"] == "simulation"
+        assert body["variant"] == "A1"

@@ -5,6 +5,7 @@ from datetime import datetime
 
 from langgraph.graph import END, START, StateGraph
 
+from tutor_core.application.turn.admission import StageAdmission
 from tutor_core.application.turn.guarded_generation import GenerationGuard
 from tutor_core.application.turn.guarded_retrieval import RetrievalGuard
 from tutor_core.application.turn.state import TurnGraphState
@@ -44,12 +45,14 @@ class TurnNodes:
         sensitivity: OversightGatePort,
         drift: OversightGatePort,
         clock: ClockPort,
+        admission: StageAdmission,
     ) -> None:
         self._retrieval = retrieval
         self._generation = generation
         self._sensitivity = sensitivity
         self._drift = drift
         self._clock = clock
+        self._admission = admission
 
     def _stamp(self, verdict: GateVerdict, consulted: datetime) -> GateVerdict:
         """Record when the gate was consulted. Recording is this class's job.
@@ -75,6 +78,7 @@ class TurnNodes:
         return {
             "turn": state.turn,
             "verdicts": (*state.verdicts, self._stamp(result.verdict, consulted)),
+            "graph_ended_after": "context_and_permission",
         }
 
     async def conflict_then_generation(
@@ -94,33 +98,40 @@ class TurnNodes:
             "turn": state.turn,
             "verdicts": (*state.verdicts, self._stamp(result.verdict, consulted)),
             "draft": draft,
+            "graph_ended_after": "conflict_and_ambiguity",
         }
 
     async def sensitivity(self, state: TurnGraphState) -> dict[str, object]:
         """Sensitivity gate, after generation."""
         consulted = self._clock.now()
         verdict = await self._sensitivity.evaluate(state.turn)
-        return {"verdicts": (*state.verdicts, self._stamp(verdict, consulted))}
+        return {
+            "verdicts": (*state.verdicts, self._stamp(verdict, consulted)),
+            "graph_ended_after": "sensitivity_and_high_stakes",
+        }
 
     async def drift(self, state: TurnGraphState) -> dict[str, object]:
         """Drift gate, after generation."""
         consulted = self._clock.now()
         verdict = await self._drift.evaluate(state.turn)
-        return {"verdicts": (*state.verdicts, self._stamp(verdict, consulted))}
+        return {
+            "verdicts": (*state.verdicts, self._stamp(verdict, consulted)),
+            "graph_ended_after": "drift_and_anomaly",
+        }
 
     def proceed(self, state: TurnGraphState) -> bool:
-        """Continue only after a ``pass``. A pause or stop ends the graph."""
-        return not state.halted()
+        """Continue when admission says so. S stops; A1 does not (DEC-0017)."""
+        return self._admission.admits(state)
 
 
 class LangGraphTurnOrchestrator(TurnOrchestrator):
     """permission → retrieval → conflict → generation → sensitivity → drift.
 
     The order is the graph's edges, not a list a loop walks (DEC-0005). A
-    conditional edge after every gate routes a non-pass verdict to the end,
-    so no later stage runs: a permission ``stop`` means retrieval never
-    runs, and a conflict ``pause`` means the model is never called. Human
-    review starts from the held turn this returns.
+    conditional edge after every gate asks ``StageAdmission``. On S a
+    non-pass verdict ends the graph, so a permission ``stop`` means
+    retrieval never runs. On A1 the same edge continues (DEC-0017). Human
+    review still starts from a turn that carries any non-pass row.
     """
 
     def __init__(self, nodes: TurnNodes) -> None:

@@ -14,6 +14,7 @@ class HealthView(BaseModel):
     status: str
     database_configured: bool
     mode: Literal["prototype", "simulation"]
+    variant: Literal["S", "A1"] = "S"
 
 
 class LearnerView(BaseModel):
@@ -54,6 +55,7 @@ class TurnOutcomeView(BaseModel):
     session_id: UUID
     status: str
     halted_at: str | None = None
+    graph_ended_after: str | None = None
     refused: bool
     sources: tuple[str, ...] = ()
     policy_version: str

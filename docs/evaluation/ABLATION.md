@@ -1,12 +1,15 @@
 # Ablation — advisory gates (A1)
 
-*Status:* **Proposed, for review** · *Date:* 2026-12-08
+*Status:* **Accepted** under
+[DEC-0017](../decisions/0017-ablation-build-is-evaluation-only.md)
+· *Date:* 2026-12-08
 
 *Reads with:*
 [DEC-0005](../decisions/0005-oversight-gates-chain-of-responsibility.md),
 [SIMULATION.md](../architecture/SIMULATION.md) §9,
 [DATASET.md](DATASET.md) §3.6.
-*Decision, before code:* DEC-0017, specified in [§10](#10-decision-record).
+*Decision:* [DEC-0017](../decisions/0017-ablation-build-is-evaluation-only.md),
+specified in [§10](#10-decision-record).
 *Tasks:* [§11](#11-tasks).
 
 One comparison. The prototype keeps the enforced graph. A simulation-only

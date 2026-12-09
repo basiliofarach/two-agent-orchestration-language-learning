@@ -47,7 +47,8 @@ class PostgresAuditSink(BaseRepository, AuditSinkPort):
             output_before_checks, output_after_checks, ai_disclosure,
             refused, safety_flags, source_support,
             policy_version, previous_record_hash, record_hash, recorded_at,
-            history_snapshot, prompt_safety_flags, context_digest
+            history_snapshot, prompt_safety_flags, context_digest,
+            graph_ended_after
         ) VALUES (
             :turn_id, :session_id, :turn_index,
             :learner_prompt_redacted, :redacted_categories,
@@ -55,7 +56,8 @@ class PostgresAuditSink(BaseRepository, AuditSinkPort):
             :output_before_checks, :output_after_checks, :ai_disclosure,
             :refused, :safety_flags, :source_support,
             :policy_version, :previous_record_hash, :record_hash, :recorded_at,
-            :history_snapshot, :prompt_safety_flags, :context_digest
+            :history_snapshot, :prompt_safety_flags, :context_digest,
+            :graph_ended_after
         )
         """
 
@@ -209,6 +211,7 @@ class PostgresAuditSink(BaseRepository, AuditSinkPort):
             "history_snapshot": self._optional_json(payload["history_snapshot"]),
             "prompt_safety_flags": self._optional_json(payload["prompt_safety_flags"]),
             "context_digest": record.context_digest,
+            "graph_ended_after": record.graph_ended_after,
         }
 
     def _gate_parameters(

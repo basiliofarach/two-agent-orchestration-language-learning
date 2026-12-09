@@ -53,6 +53,7 @@ nav = [
     { "DEC-0014 One request connection" = "decisions/0014-one-request-connection.md" },
     { "DEC-0015 Role-based simulation" = "decisions/0015-role-based-simulation-replaces-field-testing.md" },
     { "DEC-0016 Testing data set" = "decisions/0016-evaluation-dataset-is-the-testing-data-set.md" },
+    { "DEC-0017 Ablation build is evaluation-only" = "decisions/0017-ablation-build-is-evaluation-only.md" },
   ] },
 ]
 

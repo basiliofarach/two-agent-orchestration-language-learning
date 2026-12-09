@@ -2,6 +2,7 @@
 
 import ipaddress
 from pathlib import Path
+from typing import Literal
 from urllib import parse
 
 from pydantic import Field, field_validator
@@ -44,6 +45,19 @@ class LoopbackOllamaUrl:
         return address.is_loopback
 
 
+class PredictionsPath:
+    """The §9 file, resolved from this package so the cwd does not matter."""
+
+    def __call__(self) -> Path:
+        """``docs/evaluation/ablation-predictions.json`` at the repository root."""
+        return (
+            Path(__file__).resolve().parents[3]
+            / "docs"
+            / "evaluation"
+            / "ablation-predictions.json"
+        )
+
+
 class SimulationSettings(BaseSettings):
     """Where the dataset, the cache, and the role model live."""
 
@@ -63,6 +77,9 @@ class SimulationSettings(BaseSettings):
     offline: bool = False
     # Echo copies the prompt. It is a test double, not a campaign model.
     role_fixture: bool = False
+    # S is enforced. A1 is the evaluation-only build (DEC-0017).
+    variant: Literal["S", "A1"] = "S"
+    predictions_path: Path = Field(default_factory=PredictionsPath())
     sources_path: Path = Path("datasets/sim/unreleased/public/sources.json")
     # TreeTagger's folder (``bin/tree-tagger``, ``english.par``). Only
     # ``build`` uses it, to find Grammar Profile examples (DATASET §3.1).

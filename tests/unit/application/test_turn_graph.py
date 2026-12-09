@@ -12,6 +12,7 @@ from tests.support.turn_stubs import (
 )
 
 from tutor_core.application.agents.retrieval import DataRetrievalAgent
+from tutor_core.application.turn.admission import EnforceAdmission
 from tutor_core.application.turn.guarded_generation import GenerateIfConsistent
 from tutor_core.application.turn.guarded_retrieval import RetrieveIfPermitted
 from tutor_core.application.turn.orchestrator import (
@@ -90,14 +91,19 @@ class Graph:
         self.orchestrator = LangGraphTurnOrchestrator(
             TurnNodes(
                 RetrieveIfPermitted(
-                    self.permission, DataRetrievalAgent(self.knowledge, self.history)
+                    self.permission,
+                    DataRetrievalAgent(self.knowledge, self.history),
+                    EnforceAdmission(),
                 ),
                 GenerateIfConsistent(
-                    self.conflict, Agents().generation(model=self.model)
+                    self.conflict,
+                    Agents().generation(model=self.model),
+                    EnforceAdmission(),
                 ),
                 self.sensitivity,
                 self.drift,
                 TimelineClock(self.timeline),
+                EnforceAdmission(),
             )
         )
 

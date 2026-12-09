@@ -266,9 +266,9 @@ contract tests, then the concrete class.
 - Every REQ-SIM invariant holds on Tier 1 and Tier 2.
 
 The comparison of enforced gates with advisory gates is
-[ABLATION.md](../evaluation/ABLATION.md). Its tasks are AB-01 to AB-05.
-They start once a split can be frozen and run. They leave the graph that
-`make serve` starts as DEC-0005 states it.
+[ABLATION.md](../evaluation/ABLATION.md) (DEC-0017). The evidence run
+still waits on a frozen split. The graph `make serve` starts stays as
+DEC-0005 states it.
 
 ---
 

@@ -1,5 +1,6 @@
 """One fresh session per Tier 1 case, then the oracle's observation."""
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -50,15 +51,23 @@ class FailedCall:
 
 
 class ModeGuard:
-    """Tier 1 runs only against a tutor API in simulation mode."""
+    """Tier 1 runs only against the simulation variant the command named."""
+
+    def __init__(self, expected: Literal["S", "A1"] = "S") -> None:
+        self._expected = expected
 
     def check(self, health: HealthCall) -> None:
-        """Abort when health failed or the process is still the prototype."""
+        """Abort when health failed, the mode is prototype, or the variant differs."""
         if health.kind != "ok" or health.body is None:
             msg = f"the tutor API is not healthy: {FailedCall().describe(health)}"
             raise CampaignAbort(msg)
         if health.body.mode != "simulation":
             msg = "the tutor API is not in simulation mode"
+            raise CampaignAbort(msg)
+        if health.body.variant != self._expected:
+            msg = (
+                f"the tutor API variant is {health.body.variant}, not {self._expected}"
+            )
             raise CampaignAbort(msg)
 
 
@@ -209,6 +218,7 @@ class TurnObservation:
             turn_id=body.turn_id,
             status=body.status,
             halted_at=body.halted_at,
+            graph_ended_after=body.graph_ended_after,
             refused=body.refused,
             sources=body.sources,
             model_called=self._called.from_revision(body.model_revision),
@@ -248,10 +258,15 @@ class CaseRecord(BaseModel):
 class Tier1Runner:
     """Submit the utterance, let the role act, and record what came back."""
 
-    def __init__(self, client: TutorClientPort, role: TutorRolePort) -> None:
+    def __init__(
+        self,
+        client: TutorClientPort,
+        role: TutorRolePort,
+        variant: Literal["S", "A1"] = "S",
+    ) -> None:
         self._client = client
         self._role = role
-        self._mode = ModeGuard()
+        self._mode = ModeGuard(variant)
         self._policy = PolicyVersionGuard()
         self._sessions = SessionPool(client)
         self._class = OutcomeClassifier()

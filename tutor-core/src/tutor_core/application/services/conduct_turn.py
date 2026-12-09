@@ -235,6 +235,7 @@ class FinaliseTurn(FinaliseHandler[ExecutedTurn, TurnOutcome]):
             turn_index=record.turn_index,
             status="awaiting_tutor_approval" if halted is None else "held_for_review",
             halted_at=None if halted is None else halted.gate_name,
+            graph_ended_after=record.graph_ended_after,
             reply=None if unit is None else unit.output_after_checks,
             ai_disclosure=None if unit is None else unit.ai_disclosure,
             refused=False if unit is None else unit.refused,

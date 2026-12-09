@@ -16,6 +16,7 @@ class HealthStatus(BaseModel):
     status: str
     database_configured: bool
     mode: Literal["prototype", "simulation"] = "prototype"
+    variant: Literal["S", "A1"] = "S"
 
 
 class HealthRouter:
@@ -49,4 +50,5 @@ class HealthRouter:
             status="ok",
             database_configured=bool(settings.database_url or settings.postgres_db),
             mode=settings.tutor_mode,
+            variant=settings.ablation_variant,
         )

@@ -21,6 +21,7 @@ from tests.support.turn_stubs import (
 from tutor_api.adapters.checks.safety import CategorySafetyClassifier, MinorSafetyRules
 from tutor_core.application.agents.generation import ContentGenerationAgent
 from tutor_core.application.agents.retrieval import DataRetrievalAgent
+from tutor_core.application.turn.admission import EnforceAdmission
 from tutor_core.application.turn.guarded_generation import GenerateIfConsistent
 from tutor_core.application.turn.guarded_retrieval import RetrieveIfPermitted
 from tutor_core.domain.models.learner import HistoryFieldSet
@@ -185,6 +186,7 @@ class TestGuardedRetrieval:
         guard = RetrieveIfPermitted(
             ScriptedGate("stop", "context_and_permission"),
             DataRetrievalAgent(knowledge, history),
+            EnforceAdmission(),
         )
         result = await guard.run(Samples().turn())
         assert result.verdict.decision == "stop"
@@ -198,6 +200,7 @@ class TestGuardedRetrieval:
         guard = RetrieveIfPermitted(
             ScriptedGate("pass", "context_and_permission"),
             DataRetrievalAgent(knowledge, history),
+            EnforceAdmission(),
         )
         turn = Samples().turn()
         turn.requested_history_fields = ("events",)
@@ -210,6 +213,7 @@ class TestGuardedRetrieval:
         guard = RetrieveIfPermitted(
             ScriptedGate("pass", "context_and_permission"),
             DataRetrievalAgent(CountingKnowledge(), CountingHistory()),
+            EnforceAdmission(),
         )
         turn = Samples().turn()
         turn.learner_prompt = None
@@ -223,6 +227,7 @@ class TestGuardedGeneration:
         guard = GenerateIfConsistent(
             ScriptedGate("pause", "conflict_and_ambiguity"),
             Agents().generation(model=language),
+            EnforceAdmission(),
         )
         result = await guard.run(Samples().turn())
         assert result.verdict.decision == "pause"
@@ -231,7 +236,9 @@ class TestGuardedGeneration:
 
     async def test_a_pass_without_retrieval_raises(self) -> None:
         guard = GenerateIfConsistent(
-            ScriptedGate("pass", "conflict_and_ambiguity"), Agents().generation()
+            ScriptedGate("pass", "conflict_and_ambiguity"),
+            Agents().generation(),
+            EnforceAdmission(),
         )
         turn = Samples().turn()
         turn.retrieved = None
@@ -244,6 +251,7 @@ class TestGuardedGeneration:
         guard = GenerateIfConsistent(
             ScriptedGate("pass", "conflict_and_ambiguity"),
             Agents().generation(safety, language),
+            EnforceAdmission(),
         )
         turn = Samples().turn()
         result = await guard.run(turn)

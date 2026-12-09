@@ -182,7 +182,9 @@ class TestEvidenceMigration:
     ) -> None:
         database = MigratedDatabase()
         database.upgrade(fresh_database)
-        assert {"prompt_safety_flags", "context_digest"} <= self.columns(fresh_database)
+        assert {"prompt_safety_flags", "context_digest", "graph_ended_after"} <= (
+            self.columns(fresh_database)
+        )
         database.downgrade(fresh_database, self._BEFORE)
         assert "context_digest" not in self.columns(fresh_database)
         database.upgrade(fresh_database)

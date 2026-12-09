@@ -1,10 +1,10 @@
 """Validated database configuration read by the composition root."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import SecretStr, field_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from tutor_api.adapters.llm.ollama import LocalOllamaUrl
@@ -56,6 +56,18 @@ class ApplicationSettings(BaseSettings):
     api_port: int = 8000
     # prototype serves the dashboard. simulation is the campaign under test.
     tutor_mode: Literal["prototype", "simulation"] = "prototype"
+    # S is the graph the thesis defends. A1 continues after a non-pass
+    # verdict and is accepted only while tutor_mode is simulation (DEC-0017).
+    ablation_variant: Literal["S", "A1"] = "S"
+
+    @model_validator(mode="after")
+    def ablation_is_simulation_only(self) -> Self:
+        """A1 cannot start from the process the dashboard uses."""
+        if self.ablation_variant == "A1" and self.tutor_mode != "simulation":
+            msg = "A1 is evaluation-only and needs simulation mode"
+            raise ValueError(msg)
+        return self
+
     # One directory per run, as `tutor_sim report` writes them. Relative to
     # tutor-api/, the working directory every backend command runs from.
     simulation_reports_dir: Path = Path("../evidence/runs")
