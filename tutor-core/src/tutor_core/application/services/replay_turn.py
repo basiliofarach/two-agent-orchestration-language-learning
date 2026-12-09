@@ -115,13 +115,20 @@ class ReplayReadWork(TransactionalWork):
 
 
 class DraftComparison:
-    """Name each recorded generation field a replayed draft does not match."""
+    """Name each recorded generation field a replayed draft does not match.
+
+    The draft is compared as ``TurnRecordBuilder`` would have recorded it. A
+    refusal before the model records the outcome fields only, so its support
+    report counts as absent. A draft that ran the model against a record
+    that did not, or the reverse, still differs on ``model_revision``.
+    """
 
     def differences(
         self, record: TurnAuditRecord, draft: GeneratedDraft
     ) -> tuple[str, ...]:
         """Return the names of the fields that differ, in record order."""
         unit = draft.unit
+        support = unit.support if draft.model_ran() else None
         pairs: tuple[tuple[str, object, object], ...] = (
             ("model_revision", record.model_revision, draft.model_revision),
             ("template_version", record.template_version, draft.template_version),
@@ -139,7 +146,7 @@ class DraftComparison:
             ("ai_disclosure", record.ai_disclosure, unit.ai_disclosure),
             ("refused", record.refused, unit.refused),
             ("safety_flags", record.safety_flags, draft.safety_flags),
-            ("source_support", record.source_support, unit.support),
+            ("source_support", record.source_support, support),
         )
         return tuple(name for name, kept, again in pairs if kept != again)
 

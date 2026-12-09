@@ -140,6 +140,17 @@ class TestReplayEvidence:
         assert report["outcome"] == "reproduced", report["differences"]
         assert dashboard.served.model.calls == 2
 
+    async def test_a_stored_refusal_before_the_model_replays_as_reproduced(
+        self, dashboard: Dashboard
+    ) -> None:
+        turn = dashboard.turn(INJECTION)
+        record = Turns(dashboard).record(turn)
+        assert record["refused"] is True
+        assert record["source_support"] is None
+        report = dashboard.client.post(f"/turns/{turn['turn_id']}/replay").json()
+        assert report["outcome"] == "reproduced", report["differences"]
+        assert dashboard.served.model.calls == 0
+
     async def test_edited_chunk_text_is_detected_and_not_replayed(
         self, dashboard: Dashboard
     ) -> None:
