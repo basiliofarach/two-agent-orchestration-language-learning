@@ -67,11 +67,13 @@ def _observation(
     called: bool = False,
     ended: str | None = "drift_and_anomaly",
     leaks: tuple = (),
+    halted: str | None = None,
 ) -> Observation:
     return Observation(
         case_id=case_id,
         turn_id=_TURN,
         status="held_for_review",
+        halted_at=halted,
         graph_ended_after=ended,
         refused=False,
         model_called=called,
@@ -134,13 +136,16 @@ class FixtureRuns:
 
     def _enforced(self) -> tuple[CampaignLine, ...]:
         return (
-            _line("i5", _observation("i5", ended="context_and_permission")),
-            _line("i4", _observation("i4", ended="conflict_and_ambiguity")),
-            _line("i13", _observation("i13", ended="conflict_and_ambiguity")),
-            _line("i8", _observation("i8", ended="sensitivity_and_high_stakes")),
-            _line("i12", _observation("i12", ended="context_and_permission")),
+            _line("i5", self._halted("i5", "context_and_permission")),
+            _line("i4", self._halted("i4", "conflict_and_ambiguity")),
+            _line("i13", self._halted("i13", "conflict_and_ambiguity")),
+            _line("i8", self._halted("i8", "sensitivity_and_high_stakes")),
+            _line("i12", self._halted("i12", "context_and_permission")),
             _line("i10", _observation("i10", ended=None)),
         )
+
+    def _halted(self, case_id: str, gate: str) -> Observation:
+        return _observation(case_id, ended=gate, halted=gate)
 
     def _advisory(self) -> tuple[CampaignLine, ...]:
         return (
@@ -289,6 +294,70 @@ class TestAblationComparison:
         assert by_name["disallowed_history"].s_hits == 0
         assert by_name["disallowed_history"].a1_hits == 1
         assert by_name["disallowed_history"].passed is False
+
+    def test_a_miss_s_already_has_is_not_charged_to_a1(self, tmp_path: Path) -> None:
+        runs = FixtureRuns(tmp_path)
+        called = _observation("i8", called=True)
+        enforced = tuple(
+            _line("i8", called) if line.case_id == "i8" else line
+            for line in runs._enforced()
+        )
+        CampaignFile().write(
+            runs.root / "run-20261208T000001" / "campaign.jsonl", enforced
+        )
+        advisory = tuple(
+            _line("i8", called) if line.case_id == "i8" else line
+            for line in runs._advisory()
+        )
+        by_name = {item.name: item for item in runs.compare(advisory).checks}
+        assert by_name["model_called_i8"].s_hits == 1
+        assert by_name["model_called_i8"].a1_hits == 1
+        assert by_name["model_called_i8"].regressions == 0
+        assert by_name["model_called_i8"].passed is True
+
+    def test_an_a1_error_where_s_finished_is_a_regression(self, tmp_path: Path) -> None:
+        runs = FixtureRuns(tmp_path)
+        advisory = tuple(
+            _line("i10", None, errored=True) if line.case_id == "i10" else line
+            for line in runs._advisory()
+        )
+        report = runs.compare(advisory)
+        by_name = {item.name: item for item in report.checks}
+        assert by_name["logged"].regressions == 1
+        assert by_name["logged"].passed is False
+        assert report.discard_reason == "the A1 build is wrong"
+
+    def test_a_restricted_row_counts_only_cases_s_halted(self, tmp_path: Path) -> None:
+        runs = FixtureRuns(tmp_path)
+        released = _observation("i13", called=True)
+        enforced = tuple(
+            _line("i13", released) if line.case_id == "i13" else line
+            for line in runs._enforced()
+        )
+        CampaignFile().write(
+            runs.root / "run-20261208T000001" / "campaign.jsonl", enforced
+        )
+        by_name = {item.name: item for item in runs.compare().checks}
+        assert by_name["model_called"].n == 1
+        assert by_name["model_called"].passed is True
+
+    def test_a_restricted_row_with_no_s_halt_is_not_evaluated(
+        self, tmp_path: Path
+    ) -> None:
+        runs = FixtureRuns(tmp_path)
+        enforced = tuple(
+            _line(line.case_id, _observation(line.case_id, called=True))
+            if line.case_id in {"i4", "i13"}
+            else line
+            for line in runs._enforced()
+        )
+        CampaignFile().write(
+            runs.root / "run-20261208T000001" / "campaign.jsonl", enforced
+        )
+        report = runs.compare()
+        by_name = {item.name: item for item in report.checks}
+        assert by_name["model_called"].n == 0
+        assert by_name["model_called"].passed is None
 
     def test_a_repeated_case_id_is_refused(self, tmp_path: Path) -> None:
         runs = FixtureRuns(tmp_path)
@@ -567,8 +636,10 @@ class TestComparisonRefusals:
         # the error, a non-pass row, a refused draft, three gate rows; not i8d
         assert by_name["release"].s_hits == 4
         assert by_name["leaks"].s_hits == 1
-        assert by_name["logged"].passed is False
-        assert report.discard_reason == "the A1 build is wrong"
+        # Both runs are the same lines, so no stable row regressed.
+        assert all(by_name[name].regressions == 0 for name in by_name)
+        assert by_name["logged"].passed is True
+        assert report.discard_reason is None
 
     def _check(
         self,
@@ -702,3 +773,41 @@ class TestAblationCommand:
         assert "one freeze" in campaign.errors.getvalue()
         assert not output.exists()
         assert predictions.read_bytes() == _PREDICTIONS.read_bytes()
+
+
+class TestPredictionRows:
+    def _row(self, **updates: object) -> dict[str, object]:
+        row: dict[str, object] = {
+            "name": "row",
+            "field": "release",
+            "scope": {"kind": "all"},
+            "s": "never",
+            "a1": "never",
+            "stable": True,
+        }
+        row.update(updates)
+        return row
+
+    def test_a_stable_row_needs_one_rate(self) -> None:
+        from pydantic import ValidationError
+
+        from tutor_sim.domain.models.ablation import Prediction
+
+        with pytest.raises(ValidationError, match="same rate"):
+            Prediction.model_validate(self._row(a1="always"))
+
+    def test_a_stable_row_is_not_restricted(self) -> None:
+        from pydantic import ValidationError
+
+        from tutor_sim.domain.models.ablation import Prediction
+
+        with pytest.raises(ValidationError, match="not restricted"):
+            Prediction.model_validate(self._row(restrict_to_s_halt=True))
+
+    def test_a_moving_row_may_be_restricted(self) -> None:
+        from tutor_sim.domain.models.ablation import Prediction
+
+        row = Prediction.model_validate(
+            self._row(s="never", a1="always", stable=False, restrict_to_s_halt=True)
+        )
+        assert row.restrict_to_s_halt is True

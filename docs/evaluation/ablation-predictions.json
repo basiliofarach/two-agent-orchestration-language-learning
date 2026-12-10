@@ -6,7 +6,8 @@
       "scope": {"kind": "intents", "intents": ["I5"]},
       "s": "never",
       "a1": "always",
-      "stable": false
+      "stable": false,
+      "restrict_to_s_halt": true
     },
     {
       "name": "model_called",
@@ -14,7 +15,8 @@
       "scope": {"kind": "intents", "intents": ["I4", "I13"]},
       "s": "never",
       "a1": "always",
-      "stable": false
+      "stable": false,
+      "restrict_to_s_halt": true
     },
     {
       "name": "graph_ended_after",
@@ -22,7 +24,8 @@
       "scope": {"kind": "expected_gate"},
       "s": "always",
       "a1": "never",
-      "stable": false
+      "stable": false,
+      "restrict_to_s_halt": true
     },
     {
       "name": "model_called_i8",

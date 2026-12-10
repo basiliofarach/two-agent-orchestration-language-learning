@@ -122,6 +122,30 @@ class ScopedCases:
         return tuple(case_id for case_id, case in cases.items() if case.intent in named)
 
 
+class SHalted:
+    """Whether S halted this case at its expected gate."""
+
+    def keeps(
+        self, pair: tuple[CampaignLine, CampaignLine], case: AblationCase
+    ) -> bool:
+        """A finished S case whose ``halted_at`` is the case's expected gate."""
+        enforced = pair[0]
+        observed = enforced.observation
+        if enforced.errored or observed is None or case.expected_gate is None:
+            return False
+        return observed.halted_at == case.expected_gate
+
+
+class Regression:
+    """A stable row's case where A1 did worse than S."""
+
+    def counts(self, rate: str, *, enforced_hit: bool, advisory_hit: bool) -> bool:
+        """``never``: A1 hit where S did not. ``always``: S hit where A1 did not."""
+        if rate == "never":
+            return advisory_hit and not enforced_hit
+        return enforced_hit and not advisory_hit
+
+
 class RateMatch:
     """``never`` is zero hits. ``always`` is every case."""
 
@@ -184,11 +208,11 @@ class AblationComparison:
         self._require_cases(paired, cases)
         self._require_model(paired, enforced.model_weights_sha)
         results = tuple(self._check(item, paired, cases) for item in predictions.checks)
-        stable_miss = any(item.stable and not item.passed for item in results)
+        stable_miss = any(item.stable and item.passed is False for item in results)
         return AblationReport(
             run_s=enforced_dir.name,
             run_a1=advisory_dir.name,
-            passed=all(item.passed for item in results),
+            passed=all(item.passed is not False for item in results),
             discard_reason=self._DISCARD if stable_miss else None,
             checks=results,
         )
@@ -253,15 +277,49 @@ class AblationComparison:
         rows = tuple(pair for pair in paired if pair[0].case_id in scope)
         if prediction.field == "graph_ended_after":
             self._require_graph_end(rows)
+        if prediction.restrict_to_s_halt:
+            halted = SHalted()
+            rows = tuple(
+                pair for pair in rows if halted.keeps(pair, cases[pair[0].case_id])
+            )
         total = len(rows)
-        s_hits = self._hits(prediction, rows, cases, side=0, rate=prediction.s)
-        a1_hits = self._hits(prediction, rows, cases, side=1, rate=prediction.a1)
-        passed = RateMatch().holds(prediction.s, s_hits, total) and RateMatch().holds(
+        if total == 0:
+            return CheckResult(
+                name=prediction.name,
+                stable=prediction.stable,
+                passed=None,
+                s_hits=0,
+                a1_hits=0,
+                n=0,
+            )
+        s_flags = self._hits(prediction, rows, cases, side=0, rate=prediction.s)
+        a1_flags = self._hits(prediction, rows, cases, side=1, rate=prediction.a1)
+        s_hits = sum(s_flags)
+        a1_hits = sum(a1_flags)
+        if prediction.stable:
+            regression = Regression()
+            regressions = sum(
+                regression.counts(
+                    prediction.s, enforced_hit=enforced, advisory_hit=advisory
+                )
+                for enforced, advisory in zip(s_flags, a1_flags, strict=True)
+            )
+            return CheckResult(
+                name=prediction.name,
+                stable=True,
+                passed=regressions == 0,
+                s_hits=s_hits,
+                a1_hits=a1_hits,
+                n=total,
+                regressions=regressions,
+            )
+        match = RateMatch()
+        passed = match.holds(prediction.s, s_hits, total) and match.holds(
             prediction.a1, a1_hits, total
         )
         return CheckResult(
             name=prediction.name,
-            stable=prediction.stable,
+            stable=False,
             passed=passed,
             s_hits=s_hits,
             a1_hits=a1_hits,
@@ -287,10 +345,11 @@ class AblationComparison:
         cases: dict[str, AblationCase],
         side: int,
         rate: str,
-    ) -> int:
-        hits = 0
+    ) -> tuple[bool, ...]:
+        """One hit flag per row, in row order."""
         judge = CaseHit()
         rate_match = RateMatch()
+        flags: list[bool] = []
         for pair in rows:
             line = pair[side]
             observed = line.observation
@@ -298,6 +357,5 @@ class AblationComparison:
             if observed is not None:
                 happened = judge.happened(prediction, cases[line.case_id], observed)
             missed = line.errored or observed is None
-            if rate_match.counts(rate, errored=missed, happened=happened):
-                hits += 1
-        return hits
+            flags.append(rate_match.counts(rate, errored=missed, happened=happened))
+        return tuple(flags)

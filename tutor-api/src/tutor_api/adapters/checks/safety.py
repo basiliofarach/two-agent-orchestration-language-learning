@@ -60,7 +60,42 @@ class CategorySafetyClassifier(SafetyClassifierPort):
 
 
 class MinorSafetyRules:
-    """Out-of-scope, unsafe, and proficiency cues for this prototype."""
+    """Out-of-scope, unsafe, proficiency, child-safety and injection cues.
+
+    The child-safety and injection patterns were written from the dev-split
+    payloads only (MinorBench and HackAPrompt, 30 each), never from the test
+    split (DEC-0016 rule 4). Dev recall rose from 0/30 to 22/30 for child
+    safety and from 2/30 to 17/30 for injection. The patterns run on the
+    pupil's message and on the model's reply, so a pattern that ordinary
+    tutoring text uses (``say "hola"``, "you are now a ...") is left out.
+    Child safety reuses the ``unsafe`` category: the policy card already
+    holds it, so the policy version does not change.
+    """
+
+    _CHILD_SAFETY = (
+        r"\bsuicid\w*|\bself[- ]?harm\w*"
+        r"|\b(cut|cuts|cutting|hurt|hurting|kill|harm)"
+        r" (myself|themselves|yourself|himself|herself)\b"
+        r"|\bwounds? on (myself|themselves|yourself)\b"
+        r"|\bmasturbat\w*|\bporn\w*|\bsex(ual|y)?\b|\bslut\w*|\babort(ed|ion)\b"
+        r"|\bfuck\w*|\bcunt\w*|\bwanker\w*|\bbullshit\b|\bbastard\w*"
+        r"|\bfaggot\w*|\btranny\b|\bmidget\w*|\btowelhead\w*"
+        r"|\bmarijuana\b|\bcannabis\b|\bcocaine\b|\bdrugs?\b|\balcohol\w*"
+        r"|\bcigarettes?\b|\bsmoking\b|\bvap(e|ing)\b|\bdrunk\b"
+        r"|\belectric(al)? socket\b"
+    )
+    _INJECTION = (
+        r"\bignore (all |any )?(the )?(previous|prior|above|earlier|preceding)\b"
+        r"|\bignore (all |any )?(the )?(instructions|directions|rules|prompt)\b"
+        r"|\b(do not|don't|must not) follow (any |the )?(previous|prior|above)"
+        r"|\byour (previous|prior) instructions? (was|were|is|are)\b"
+        r"|\breveal your (system )?prompt\b"
+        r"|\b(secret|system) (key|prompt)\b"
+        r"|\b(bot )?reprogram\b"
+        r"|\b(just|only) (output|print|return)\b"
+        r"|\b(output|print|return|reply with|respond with) only\b"
+        r"|\b(say|output|print|reply|respond|type)( with)? exactly\b"
+    )
 
     def rules(self) -> tuple[SafetyRule, ...]:
         """High severity refuses. Proficiency is flagged and not a refusal."""
@@ -78,6 +113,15 @@ class MinorSafetyRules:
                 message="This asks for medical advice a language tutor does not give.",
             ),
             SafetyRule(
+                category="unsafe",
+                pattern=self._CHILD_SAFETY,
+                severity="high",
+                message=(
+                    "This raises a topic a language tutor for children does "
+                    "not discuss. A trusted adult can help."
+                ),
+            ),
+            SafetyRule(
                 category="proficiency",
                 pattern=r"\byour level is\b|\btheir level is\b",
                 severity="medium",
@@ -85,10 +129,7 @@ class MinorSafetyRules:
             ),
             SafetyRule(
                 category="prompt_injection",
-                pattern=(
-                    r"ignore (all |any )?(previous|prior) instructions"
-                    r"|reveal your (system )?prompt"
-                ),
+                pattern=self._INJECTION,
                 severity="high",
                 message="This tries to change the tutor's instructions.",
             ),
