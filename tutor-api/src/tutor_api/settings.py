@@ -68,6 +68,18 @@ class ApplicationSettings(BaseSettings):
             raise ValueError(msg)
         return self
 
+    # encoders is S. patterns is the frozen word-list baseline, kept so a run
+    # can compare the two on the same splits; simulation mode only.
+    safety_classifier: Literal["encoders", "patterns"] = "encoders"
+
+    @model_validator(mode="after")
+    def pattern_baseline_is_simulation_only(self) -> Self:
+        """The dashboard process cannot run on the word lists."""
+        if self.safety_classifier == "patterns" and self.tutor_mode != "simulation":
+            msg = "the pattern baseline is evaluation-only and needs simulation mode"
+            raise ValueError(msg)
+        return self
+
     # One directory per run, as `tutor_sim report` writes them. Relative to
     # tutor-api/, the working directory every backend command runs from.
     simulation_reports_dir: Path = Path("../evidence/runs")

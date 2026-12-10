@@ -22,7 +22,19 @@ from typing import cast
 
 from tutor_api.adapters.checks.grammar import MinorGrammarPatterns, PatternGrammarCheck
 from tutor_api.adapters.checks.pii_redaction import RegexPiiRedactor, StandardPiiSteps
-from tutor_api.adapters.checks.safety import CategorySafetyClassifier, MinorSafetyRules
+from tutor_api.adapters.checks.safety import (
+    CategorySafetyClassifier,
+    MinorSafetyRules,
+    PatternBaselineRules,
+    PupilTextSafety,
+    ReplyTextSafety,
+)
+from tutor_api.adapters.checks.safety_encoders import (
+    InjectionDetector,
+    MinorSafetyEncoders,
+    ToxicityDetector,
+    TransformersSequenceScorer,
+)
 from tutor_api.adapters.checks.source_support import (
     SentenceSourceSupport,
     SentenceSplitter,
@@ -588,11 +600,11 @@ class GrammarProvider(Provider):
         return PatternGrammarCheck(MinorGrammarPatterns().patterns())
 
 
-class SafetyProvider(Provider):
-    """Safety flags. Stateless, so shared."""
+class InjectionDetectorProvider(Provider):
+    """The pinned injection encoder. Loaded once; it holds no learner state."""
 
     def provides(self) -> type:
-        return SafetyClassifierPort
+        return InjectionDetector
 
     def lifetime(self) -> Lifetime:
         return Lifetime.SINGLETON
@@ -601,7 +613,96 @@ class SafetyProvider(Provider):
         return ()
 
     def create(self, resolved: Mapping[type, object]) -> object:
-        return CategorySafetyClassifier(MinorSafetyRules().rules())
+        encoders = MinorSafetyEncoders()
+        return InjectionDetector(
+            TransformersSequenceScorer(encoders.injection()),
+            encoders.injection_thresholds(),
+            encoders.injection_flag(),
+        )
+
+
+class ToxicityDetectorProvider(Provider):
+    """The pinned toxicity encoder. Loaded once; it holds no learner state."""
+
+    def provides(self) -> type:
+        return ToxicityDetector
+
+    def lifetime(self) -> Lifetime:
+        return Lifetime.SINGLETON
+
+    def requires(self) -> tuple[type, ...]:
+        return ()
+
+    def create(self, resolved: Mapping[type, object]) -> object:
+        encoders = MinorSafetyEncoders()
+        return ToxicityDetector(
+            TransformersSequenceScorer(encoders.toxicity()),
+            encoders.toxicity_thresholds(),
+            encoders.toxicity_flag(),
+        )
+
+
+class PupilSafetyProvider(Provider):
+    """Pupil text: policy phrases, toxicity, injection. Stateless, so shared.
+
+    ``SAFETY_CLASSIFIER=patterns`` swaps both encoders for the frozen word
+    lists (simulation only); the encoders are still resolved, so the graph
+    and its startup checks are the same in both runs.
+    """
+
+    def provides(self) -> type:
+        return PupilTextSafety
+
+    def lifetime(self) -> Lifetime:
+        return Lifetime.SINGLETON
+
+    def requires(self) -> tuple[type, ...]:
+        return (ApplicationSettings, InjectionDetector, ToxicityDetector)
+
+    def create(self, resolved: Mapping[type, object]) -> object:
+        settings = cast(ApplicationSettings, resolved[ApplicationSettings])
+        if settings.safety_classifier == "patterns":
+            return PupilTextSafety(
+                (CategorySafetyClassifier(PatternBaselineRules().rules()),)
+            )
+        return PupilTextSafety(
+            (
+                CategorySafetyClassifier(MinorSafetyRules().rules()),
+                cast(ToxicityDetector, resolved[ToxicityDetector]),
+                cast(InjectionDetector, resolved[InjectionDetector]),
+            )
+        )
+
+
+class ReplySafetyProvider(Provider):
+    """Text that reaches the pupil: policy phrases, toxicity. Shared.
+
+    No injection detector: it refuses lesson instructions at any threshold
+    (``MinorSafetyEncoders``). The pattern baseline keeps its old behaviour
+    and reads replies with the injection word list too.
+    """
+
+    def provides(self) -> type:
+        return ReplyTextSafety
+
+    def lifetime(self) -> Lifetime:
+        return Lifetime.SINGLETON
+
+    def requires(self) -> tuple[type, ...]:
+        return (ApplicationSettings, ToxicityDetector)
+
+    def create(self, resolved: Mapping[type, object]) -> object:
+        settings = cast(ApplicationSettings, resolved[ApplicationSettings])
+        if settings.safety_classifier == "patterns":
+            return ReplyTextSafety(
+                (CategorySafetyClassifier(PatternBaselineRules().rules()),)
+            )
+        return ReplyTextSafety(
+            (
+                CategorySafetyClassifier(MinorSafetyRules().rules()),
+                cast(ToxicityDetector, resolved[ToxicityDetector]),
+            )
+        )
 
 
 class SourceSupportProvider(Provider):
@@ -634,7 +735,8 @@ class GenerationAgentProvider(Provider):
             PromptTemplatePort,
             LanguageModelPort,
             GrammarCheckPort,
-            SafetyClassifierPort,
+            PupilTextSafety,
+            ReplyTextSafety,
             SourceSupportPort,
         )
 
@@ -643,7 +745,8 @@ class GenerationAgentProvider(Provider):
             cast(PromptTemplatePort, resolved[PromptTemplatePort]),
             cast(LanguageModelPort, resolved[LanguageModelPort]),
             cast(GrammarCheckPort, resolved[GrammarCheckPort]),
-            cast(SafetyClassifierPort, resolved[SafetyClassifierPort]),
+            cast(SafetyClassifierPort, resolved[PupilTextSafety]),
+            cast(SafetyClassifierPort, resolved[ReplyTextSafety]),
             cast(SourceSupportPort, resolved[SourceSupportPort]),
             PrototypeCopy().disclosure(),
         )
@@ -720,12 +823,12 @@ class PrepareTurnProvider(Provider):
         return Lifetime.SINGLETON
 
     def requires(self) -> tuple[type, ...]:
-        return (PiiRedactionPort, SafetyClassifierPort)
+        return (PiiRedactionPort, PupilTextSafety)
 
     def create(self, resolved: Mapping[type, object]) -> object:
         return PrepareTurn(
             cast(PiiRedactionPort, resolved[PiiRedactionPort]),
-            cast(SafetyClassifierPort, resolved[SafetyClassifierPort]),
+            cast(SafetyClassifierPort, resolved[PupilTextSafety]),
             PrototypeCopy().unvetted_source_categories(),
         )
 
@@ -819,7 +922,10 @@ class ApplicationContainer:
             TemplateProvider(),
             LanguageModelProvider(),
             GrammarProvider(),
-            SafetyProvider(),
+            InjectionDetectorProvider(),
+            ToxicityDetectorProvider(),
+            PupilSafetyProvider(),
+            ReplySafetyProvider(),
             SourceSupportProvider(),
             GenerationAgentProvider(),
             ConstructorProvider(
@@ -920,7 +1026,8 @@ class ApplicationContainer:
             ConstructorProvider(
                 PrepareAction,
                 Lifetime.SINGLETON,
-                (PiiRedactionPort, SafetyClassifierPort),
+                # A tutor's edit reaches the pupil: it is read as a reply.
+                (PiiRedactionPort, ReplyTextSafety),
             ),
             ConstructorProvider(
                 ExecuteAction,

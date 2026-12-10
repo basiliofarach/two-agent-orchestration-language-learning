@@ -29,6 +29,14 @@ members = ["tutor-core", "tutor-api", "tutor-sim"]
 tutor-core = { workspace = true }
 tutor-api = { workspace = true }
 tutor-sim = { workspace = true }
+# CPU wheels on Linux: the safety encoders never use a GPU, and the default
+# Linux wheel pulls the CUDA runtime into CI. macOS wheels are CPU already.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [dependency-groups]
 dev = [

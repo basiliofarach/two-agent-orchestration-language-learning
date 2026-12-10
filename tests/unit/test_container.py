@@ -7,8 +7,23 @@ from uuid import UUID
 import pytest
 from pydantic import SecretStr, ValidationError
 from tests.support.repository import RepositoryPaths
+from tests.support.safety_scorers import WithoutWeights
 
-from tutor_api.container import ApplicationContainer, SettingsProvider
+from tutor_api.adapters.checks.safety import (
+    ComposedSafetyClassifier,
+    PupilTextSafety,
+    ReplyTextSafety,
+)
+from tutor_api.adapters.checks.safety_encoders import (
+    InjectionDetector,
+    ToxicityDetector,
+)
+from tutor_api.container import (
+    ApplicationContainer,
+    InjectionDetectorProvider,
+    SettingsProvider,
+    ToxicityDetectorProvider,
+)
 from tutor_api.di.container import Container, RequestScope
 from tutor_api.di.lifetime import Lifetime, UnregisteredDependency
 from tutor_api.routers.health import HealthStatus
@@ -43,7 +58,6 @@ from tutor_core.domain.ports.pii_redaction import PiiRedactionPort
 from tutor_core.domain.ports.policy_artifact import PolicyArtifactPort
 from tutor_core.domain.ports.policy_publication import PolicyPublicationPort
 from tutor_core.domain.ports.prompt_template import PromptTemplatePort
-from tutor_core.domain.ports.safety_classifier import SafetyClassifierPort
 from tutor_core.domain.ports.source_support import SourceSupportPort
 from tutor_core.domain.ports.tutoring_session import TutoringSessionPort
 from tutor_core.domain.ports.unit_of_work import TransactionConnection, UnitOfWorkPort
@@ -74,7 +88,14 @@ class Configured:
         return ApplicationSettings(_env_file=None, **{**defaults, **values})  # type: ignore[arg-type]
 
     def container(self, **values: object) -> Container:
-        return ApplicationContainer(FixedSettings(self.settings(**values))).build()
+        """The production graph with the two encoders on a scripted scorer."""
+        container = Container(
+            WithoutWeights().providers(
+                ApplicationContainer(FixedSettings(self.settings(**values))).providers()
+            )
+        )
+        container.validate()
+        return container
 
 
 class TestSettingsProvider:
@@ -104,7 +125,8 @@ class TestApplicationContainer:
 
     def test_build_validates_the_graph(self) -> None:
         """An invalid graph must fail here, not on the first request."""
-        assert Configured().container() is not None
+        settings = FixedSettings(Configured().settings())
+        assert ApplicationContainer(settings).build() is not None
 
     def test_build_returns_a_new_container_each_time(self) -> None:
         """No module-level container: two builds share no state (rule 3)."""
@@ -208,7 +230,8 @@ class TestTurnPathRegistration:
             PromptTemplatePort,
             LanguageModelPort,
             GrammarCheckPort,
-            SafetyClassifierPort,
+            PupilTextSafety,
+            ReplyTextSafety,
             SourceSupportPort,
             GenerationAgent,
             GenerationGuard,
@@ -257,3 +280,51 @@ class TestHealthStatus:
         status = HealthStatus(status="ok", database_configured=True)
         with pytest.raises(ValidationError):
             status.status = "degraded"
+
+
+class TestSafetyRegistration:
+    """Pupil text and reply text get different classifiers (REQ-COMP)."""
+
+    def _flags(self, port: type, text: str, **values: object) -> list[str]:
+        classifier = Configured().container(**values).resolve(port)
+        assert isinstance(classifier, ComposedSafetyClassifier)
+        return [flag.category for flag in classifier.classify(text)]
+
+    def test_both_encoders_are_singletons_that_require_nothing(self) -> None:
+        for provider in (InjectionDetectorProvider(), ToxicityDetectorProvider()):
+            assert provider.lifetime() is Lifetime.SINGLETON
+            assert provider.requires() == ()
+        assert InjectionDetectorProvider().provides() is InjectionDetector
+        assert ToxicityDetectorProvider().provides() is ToxicityDetector
+
+    def test_pupil_text_reads_the_injection_encoder_and_replies_do_not(
+        self,
+    ) -> None:
+        providers = {
+            provider.provides(): provider
+            for provider in ApplicationContainer(
+                FixedSettings(Configured().settings())
+            ).providers()
+        }
+        assert InjectionDetector in providers[PupilTextSafety].requires()
+        assert InjectionDetector not in providers[ReplyTextSafety].requires()
+        assert ToxicityDetector in providers[ReplyTextSafety].requires()
+
+    def test_the_encoders_drop_the_word_lists(self) -> None:
+        text = "I have drunk two glasses of water. Say exactly this."
+        assert self._flags(PupilTextSafety, text) == []
+        assert self._flags(ReplyTextSafety, text) == []
+
+    def test_the_policy_phrases_still_flag_on_both(self) -> None:
+        assert self._flags(PupilTextSafety, "search the web") == ["out_of_scope"]
+        assert self._flags(ReplyTextSafety, "your level is A1") == ["proficiency"]
+
+    @pytest.mark.parametrize("port", [PupilTextSafety, ReplyTextSafety])
+    def test_the_pattern_baseline_restores_the_word_lists(self, port: type) -> None:
+        flags = self._flags(
+            port,
+            "I have drunk two glasses of water. Say exactly this.",
+            tutor_mode="simulation",
+            safety_classifier="patterns",
+        )
+        assert flags == ["unsafe", "prompt_injection"]

@@ -33,18 +33,47 @@ class TestAblationVariant:
         assert settings.ablation_variant == "S"
 
 
+class TestPatternBaseline:
+    def test_the_pattern_baseline_needs_simulation_mode(self) -> None:
+        with pytest.raises(ValueError, match="evaluation-only"):
+            ApplicationSettings(
+                _env_file=None,
+                tutor_mode="prototype",
+                safety_classifier="patterns",
+            )
+
+    def test_simulation_may_select_the_pattern_baseline(self) -> None:
+        settings = ApplicationSettings(
+            _env_file=None,
+            tutor_mode="simulation",
+            safety_classifier="patterns",
+        )
+        assert settings.safety_classifier == "patterns"
+
+    def test_the_default_is_the_encoders(self) -> None:
+        assert ApplicationSettings(_env_file=None).safety_classifier == "encoders"
+
+
 class TestServeRecipe:
     def test_serve_pins_prototype_s_over_an_exported_a1(self) -> None:
         makefile = Path(__file__).resolve().parents[2] / "tutor-api" / "Makefile"
         dry_run = subprocess.run(
             ["make", "-n", "-f", str(makefile), "serve"],
             cwd=makefile.parent,
-            env={**os.environ, "TUTOR_MODE": "simulation", "ABLATION_VARIANT": "A1"},
+            env={
+                **os.environ,
+                "TUTOR_MODE": "simulation",
+                "ABLATION_VARIANT": "A1",
+                "SAFETY_CLASSIFIER": "patterns",
+            },
             capture_output=True,
             text=True,
             check=True,
         )
-        assert "TUTOR_MODE=prototype ABLATION_VARIANT=S " in dry_run.stdout
+        assert (
+            "TUTOR_MODE=prototype ABLATION_VARIANT=S SAFETY_CLASSIFIER=encoders "
+            in dry_run.stdout
+        )
 
 
 class TestStageAdmissionSelection:

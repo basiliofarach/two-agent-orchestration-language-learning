@@ -17,6 +17,8 @@ SIM_SOURCES_PATH ?= $(SIM_DATASET_DIR)/public/sources.json
 SIM_EVIDENCE_DIR ?= $(REPO)/evidence
 SIM_RUNTIME_PIN_PATH ?= $(REPO)/config/runtime.toml
 SIM_VARIANT ?= S
+# encoders is S; patterns is the frozen word-list baseline, for comparison.
+SIM_SAFETY ?= encoders
 SIM_PREDICTIONS_PATH ?= $(REPO)/docs/evaluation/ablation-predictions.json
 SIM_RUN_S ?=
 SIM_RUN_A1 ?=
@@ -73,6 +75,7 @@ help:
 	@echo "  make sim-db       create tutor_sim, migrate it, seed C1 and C2"
 	@echo "  make sim-serve    the API in simulation mode, on tutor_sim"
 	@echo "                    SIM_VARIANT=A1 serves the evaluation-only build"
+	@echo "                    SIM_SAFETY=patterns serves the word-list safety baseline"
 	@echo "  make sim-ablation SIM_RUN_S=<run_id> SIM_RUN_A1=<run_id> compare the two runs"
 
 sync:
@@ -127,10 +130,11 @@ evidence:
 	@echo "[evidence] evidence pack"
 	@SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) python -m tutor_api.evidence
 
-# Pinned, not inherited: an exported TUTOR_MODE or ABLATION_VARIANT must not
-# reach the dashboard's process. A1 is sim-serve only (DEC-0017).
+# Pinned, not inherited: an exported TUTOR_MODE, ABLATION_VARIANT or
+# SAFETY_CLASSIFIER must not reach the dashboard's process. A1 and the pattern
+# baseline are sim-serve only (DEC-0017).
 serve:
-	TUTOR_MODE=prototype ABLATION_VARIANT=S SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) tutor-api
+	TUTOR_MODE=prototype ABLATION_VARIANT=S SAFETY_CLASSIFIER=encoders SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) tutor-api
 
 down:
 	docker compose down
@@ -215,7 +219,8 @@ sim-db:
 	echo "done"
 
 sim-serve:
-	TUTOR_MODE=simulation ABLATION_VARIANT="$(SIM_VARIANT)" POSTGRES_DB=tutor_sim \
+	TUTOR_MODE=simulation ABLATION_VARIANT="$(SIM_VARIANT)" \
+		SAFETY_CLASSIFIER="$(SIM_SAFETY)" POSTGRES_DB=tutor_sim \
 		SIMULATION_REPORTS_DIR="$(SIM_EVIDENCE_DIR)/runs" $(RUN) tutor-api
 
 sim-ablation:

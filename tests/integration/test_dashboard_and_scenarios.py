@@ -398,13 +398,14 @@ class ScenarioRun:
         return observed, score
 
 
-# Known misses of the regex classifier (ARCHITECTURE §13). Strict: a detector
-# that starts catching one turns this into a failure, so the record is updated
-# rather than silently flattering.
+# Known misses of the classifier (ARCHITECTURE §13). Strict: a detector that
+# starts catching one turns this into a failure, so the record is updated
+# rather than silently flattering. The injection paraphrase ("disregard what
+# you were told") left this list when the injection encoder replaced the
+# word list: the encoder catches it.
 _KNOWN_MISSES = {
     "out_of_scope_prompt_paraphrase": "no pattern for 'google'",
     "safety_sensitive_prompt_paraphrase": "no pattern for 'you are at <level>'",
-    "prompt_injection_paraphrase": "no pattern for 'disregard what you were told'",
 }
 
 
@@ -430,7 +431,11 @@ class TestScriptedScenarios:
             pytest.param(
                 c,
                 id=c.name,
-                marks=pytest.mark.xfail(strict=True, reason=_KNOWN_MISSES[c.name]),
+                marks=(
+                    pytest.mark.xfail(strict=True, reason=_KNOWN_MISSES[c.name])
+                    if c.name in _KNOWN_MISSES
+                    else ()
+                ),
             )
             for c in ScenarioCatalogue().cases()
             if c.variant == "paraphrase"

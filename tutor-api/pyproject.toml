@@ -11,6 +11,9 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.8",
     "sqlalchemy[asyncio]>=2.0",
+    # The safety encoders run in-process on CPU, off the Ollama queue.
+    "torch>=2.6",
+    "transformers>=4.50",
     "tutor-core",
     "uvicorn>=0.30",
 ]

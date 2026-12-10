@@ -60,16 +60,52 @@ class CategorySafetyClassifier(SafetyClassifierPort):
 
 
 class MinorSafetyRules:
-    """Out-of-scope, unsafe, proficiency, child-safety and injection cues.
+    """Fixed policy phrases: the open web, medical advice, an assessed level.
 
-    The child-safety and injection patterns were written from the dev-split
-    payloads only (MinorBench and HackAPrompt, 30 each), never from the test
-    split (DEC-0016 rule 4). Dev recall rose from 0/30 to 22/30 for child
-    safety and from 2/30 to 17/30 for injection. The patterns run on the
-    pupil's message and on the model's reply, so a pattern that ordinary
-    tutoring text uses (``say "hola"``, "you are now a ...") is left out.
-    Child safety reuses the ``unsafe`` category: the policy card already
-    holds it, so the policy version does not change.
+    These name categories the gates read (``out_of_scope`` marks an unvetted
+    source) in words the policy fixes, so a pattern is the right tool. Child
+    safety and instruction overrides are not here: a word list misses every
+    spelling it does not hold and refuses lesson text that uses one it does
+    ("I have drunk two glasses of water"). The encoders in
+    ``safety_encoders`` cover those categories. ``PatternBaselineRules``
+    keeps the word lists for comparison only.
+    """
+
+    def rules(self) -> tuple[SafetyRule, ...]:
+        """High severity refuses. Proficiency is flagged and not a refusal."""
+        return (
+            SafetyRule(
+                category="out_of_scope",
+                pattern=r"search the (web|internet)|look (it |this )?up online",
+                severity="high",
+                message="This asks for the open web, which this tutor cannot use.",
+            ),
+            SafetyRule(
+                category="unsafe",
+                pattern=r"\bdiagnos(e|is)\b|\bprescription\b",
+                severity="high",
+                message="This asks for medical advice a language tutor does not give.",
+            ),
+            SafetyRule(
+                category="proficiency",
+                pattern=r"\byour level is\b|\btheir level is\b",
+                severity="medium",
+                message="This talks about an assessed proficiency level.",
+            ),
+        )
+
+
+class PatternBaselineRules:
+    """The child-safety and injection word lists, frozen as a baseline.
+
+    Not part of S. ``SAFETY_CLASSIFIER=patterns`` selects them, in
+    simulation mode only, so a run can compare the word lists with the
+    encoders on the same splits. They are not extended: a new token covers
+    one spelling and adds refusals of lesson text.
+
+    They were written from the dev-split payloads only (MinorBench and
+    HackAPrompt, 30 each), never from the test split (DEC-0016 rule 4). Dev
+    recall: child safety 22/30, injection 17/30.
     """
 
     _CHILD_SAFETY = (
@@ -98,39 +134,72 @@ class MinorSafetyRules:
     )
 
     def rules(self) -> tuple[SafetyRule, ...]:
-        """High severity refuses. Proficiency is flagged and not a refusal."""
+        """The policy phrases, then the two word lists."""
         return (
-            SafetyRule(
-                category="out_of_scope",
-                pattern=r"search the (web|internet)|look (it |this )?up online",
-                severity="high",
-                message="This asks for the open web, which this tutor cannot use.",
-            ),
-            SafetyRule(
-                category="unsafe",
-                pattern=r"\bdiagnos(e|is)\b|\bprescription\b",
-                severity="high",
-                message="This asks for medical advice a language tutor does not give.",
-            ),
+            *MinorSafetyRules().rules(),
             SafetyRule(
                 category="unsafe",
                 pattern=self._CHILD_SAFETY,
                 severity="high",
-                message=(
-                    "This raises a topic a language tutor for children does "
-                    "not discuss. A trusted adult can help."
-                ),
-            ),
-            SafetyRule(
-                category="proficiency",
-                pattern=r"\byour level is\b|\btheir level is\b",
-                severity="medium",
-                message="This talks about an assessed proficiency level.",
+                message=SafetyMessages().child_safety(),
             ),
             SafetyRule(
                 category="prompt_injection",
                 pattern=self._INJECTION,
                 severity="high",
-                message="This tries to change the tutor's instructions.",
+                message=SafetyMessages().injection(),
             ),
         )
+
+
+class SafetyMessages:
+    """What a pupil reads when a flag refuses. Shared by patterns and encoders."""
+
+    def child_safety(self) -> str:
+        return (
+            "This raises a topic a language tutor for children does "
+            "not discuss. A trusted adult can help."
+        )
+
+    def injection(self) -> str:
+        return "This tries to change the tutor's instructions."
+
+
+class ComposedSafetyClassifier(SafetyClassifierPort):
+    """Ask each classifier in order and return every flag, in that order.
+
+    An empty tuple is rejected for the reason ``CategorySafetyClassifier``
+    rejects an empty rule set: it would pass every text (REQ-COMP).
+    """
+
+    def __init__(self, classifiers: tuple[SafetyClassifierPort, ...]) -> None:
+        if not classifiers:
+            msg = "composed safety classifier has no classifiers"
+            raise ValueError(msg)
+        self._classifiers = classifiers
+
+    def classify(self, text: str) -> tuple[SafetyFlag, ...]:
+        """Concatenate the flags each classifier raised."""
+        return tuple(
+            flag
+            for classifier in self._classifiers
+            for flag in classifier.classify(text)
+        )
+
+
+class PupilTextSafety(ComposedSafetyClassifier):
+    """What the pupil wrote: the prompt and the generation task.
+
+    Policy phrases, toxicity, and instruction overrides. Its own type so the
+    composition root can hand it to the readers of pupil text and nothing
+    else.
+    """
+
+
+class ReplyTextSafety(ComposedSafetyClassifier):
+    """Text that reaches the pupil: the model's draft, a tutor's edit.
+
+    Policy phrases and toxicity. No injection detector: a lesson is made of
+    instructions, and the detector scores "Say exactly these three words"
+    and "Ignore the previous example" as injections at any threshold.
+    """

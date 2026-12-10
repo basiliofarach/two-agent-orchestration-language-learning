@@ -48,6 +48,12 @@ class ContentGenerationAgent(GenerationAgent):
     ``output_after_checks`` is the same text as ``output_before_checks``.
     A high-severity flag on the draft refuses, and the draft stays so a
     tutor can see it.
+
+    The task and the draft are checked by two classifiers. ``task_safety``
+    reads what the pupil wrote and may look for instruction overrides.
+    ``draft_safety`` reads text that reaches the pupil: a lesson is made of
+    instructions ("Say exactly these three words"), so an injection detector
+    there would refuse ordinary tutoring.
     """
 
     def __init__(
@@ -55,7 +61,8 @@ class ContentGenerationAgent(GenerationAgent):
         template: PromptTemplatePort,
         model: LanguageModelPort,
         grammar: GrammarCheckPort,
-        safety: SafetyClassifierPort,
+        task_safety: SafetyClassifierPort,
+        draft_safety: SafetyClassifierPort,
         support: SourceSupportPort,
         disclosure: str,
     ) -> None:
@@ -65,7 +72,8 @@ class ContentGenerationAgent(GenerationAgent):
         self._template = template
         self._model = model
         self._grammar = grammar
-        self._safety = safety
+        self._task_safety = task_safety
+        self._draft_safety = draft_safety
         self._support = support
         self._disclosure = disclosure
 
@@ -76,14 +84,14 @@ class ContentGenerationAgent(GenerationAgent):
         history: LearnerHistorySnapshot,
     ) -> GeneratedDraft:
         """Return a draft with disclosure, or a refusal that did not edit text."""
-        flagged = self._safety.classify(task)
+        flagged = self._task_safety.classify(task)
         if self._high(flagged):
             return self._refused(flagged, self._reason(flagged))
         rendered = self._template.render(task, context, history)
         completion = await self._model.complete(rendered)
         draft = completion.text
         findings = self._grammar.check(draft)
-        draft_flags = self._safety.classify(draft)
+        draft_flags = self._draft_safety.classify(draft)
         report = self._support.verify(draft, context.snippets)
         refused = self._high(draft_flags)
         unit = GeneratedUnit(

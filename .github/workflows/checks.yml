@@ -31,6 +31,12 @@ jobs:
         with:
           version: "0.12.5"
       - run: uv sync --frozen --group dev
+      # The safety encoders are pinned by commit SHA, so the cache key is the
+      # file that pins them. A miss downloads them once, without a token.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: safety-encoders-${{ hashFiles('tutor-api/src/tutor_api/adapters/checks/safety_encoders.py') }}
       - run: uv run pytest
       - run: uv run lint-imports
 

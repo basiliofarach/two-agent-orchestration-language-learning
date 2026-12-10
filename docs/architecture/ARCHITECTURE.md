@@ -303,6 +303,13 @@ classDiagram
     class CategorySafetyClassifier {
         +classify(text) tuple~SafetyFlag~
     }
+    class ThresholdSafetyClassifier {
+        -pinned_encoder_sha
+        +classify(text) tuple~SafetyFlag~
+    }
+    class ComposedSafetyClassifier {
+        +classify(text) tuple~SafetyFlag~
+    }
     class SentenceSourceSupport {
         +verify(draft, snippets) SourceSupportReport
     }
@@ -311,6 +318,8 @@ classDiagram
     PromptTemplatePort <|.. FixedPromptTemplate
     GrammarCheckPort <|.. PatternGrammarCheck
     SafetyClassifierPort <|.. CategorySafetyClassifier
+    SafetyClassifierPort <|.. ThresholdSafetyClassifier
+    SafetyClassifierPort <|.. ComposedSafetyClassifier
     SourceSupportPort <|.. SentenceSourceSupport
 ```
 
@@ -329,7 +338,23 @@ record.
 
 `PatternGrammarCheck` and `CategorySafetyClassifier` report findings from
 fixed patterns. A library grammar checker would move with its own release and
-break replay. `SentenceSourceSupport` marks a sentence supported only when a snippet
+break replay. The pattern classifier holds only fixed policy phrases: the
+open web, medical advice, an assessed level.
+
+Child safety and instruction overrides are read by two Apache-2.0 encoders,
+each a `ThresholdSafetyClassifier`, loaded once in-process on CPU and pinned
+by commit SHA: `unitary/toxic-bert` (`unsafe`) and
+`protectai/deberta-v3-base-prompt-injection-v2` (`prompt_injection`).
+Thresholds were set on the dev split and a fixed list of lesson sentences
+that must stay clear. A `ComposedSafetyClassifier` returns the flags of all
+its parts. There are two compositions. `PupilTextSafety` reads the prompt and
+the generation task: policy phrases, toxicity and injection.
+`ReplyTextSafety` reads the draft and a tutor's edit: policy phrases and
+toxicity only. A lesson is made of instructions, and the injection encoder
+scores "Say exactly these three words" as an injection at any threshold.
+Pinned weights and deterministic CPU inference keep replay reproducible.
+
+`SentenceSourceSupport` marks a sentence supported only when a snippet
 states that sentence: the same normalised text, ignoring the final mark.
 Containment is not support, because a wrapping clause ("It is false
 that …") or a denying passage ("It is a myth that …") reverses the claim.
@@ -965,10 +990,18 @@ REQ-HISTORY). The gate count stays at four.
   controls exist, are enforced and are logged. It does not show the human
   side of Art. 14(4)(a)–(c). The system is still designed for an adult tutor
   as its only user.
-- **The safety classifier is a pattern list.** It catches the phrasings it
-  names and misses paraphrases. `make eval` runs a paraphrase of each
-  detector-facing case (5, 6, 8); each is a recorded miss today, marked as
-  an expected failure that turns into a test failure once it is caught.
+- **The safety classifier is two small encoders and a few fixed phrases.**
+  The encoders cover wordings a pattern list cannot, but they are weak where
+  they were not trained. On MinorBench dev, toxic-bert catches 7/30: it reads
+  hostility, and most child-safety questions are asked politely. The
+  injection encoder catches 30/30 HackAPrompt and 14/30 deepset dev
+  payloads, and it flags instruction-shaped lesson sentences from a pupil
+  ("Ignore the previous example"), so it never reads a reply. Both are
+  recorded findings, not tuned away (DEC-0015). The frozen word lists remain
+  as a comparison baseline (`SAFETY_CLASSIFIER=patterns`, simulation only).
+  `make eval` runs a paraphrase of each detector-facing case (5, 6, 8); a
+  paraphrase still missed is a recorded miss, marked as an expected failure
+  that turns into a test failure once it is caught.
 - **Non-discrimination review is manual.** The architecture supplies the query;
   the periodic review is a human activity.
 - **8B model.** Rubric scores will trail a frontier model; the object of study
